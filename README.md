@@ -32,6 +32,24 @@ Writes `settings/PZTools.ini` in the PZ Mapping Tools folder, so PZWorldEd,
 TileZed and BuildingEd all start with the right Tiles, config and game folders.
 Other settings in the file are kept.
 
+```
+pzmw unpack-tiles --tiles <Tiles folder> [--game <folder>] [--force]
+```
+
+Rebuilds the tile sheets the mapping tools need straight from the game's own
+texture packs (`Tiles2x`, `Overlays2x`, jumbo trees and ramps) into
+`<Tiles folder>/2x/<pack name>/`, the layout PZ Mapping Tools' `Tilesets.txt`
+expects. On a Build 42 install this writes about 530 sheets (roughly 350 MB)
+in under a minute. It is skipped when the folder was already built from the
+same game files, so it only needs to run again after a game update.
+
+A typical first-time setup:
+
+```
+pzmw unpack-tiles --tiles "C:\PZMapping\Tiles"
+pzmw configure --tools "C:\PZMapping\PZTools" --tiles "C:\PZMapping\Tiles"
+```
+
 ## Building
 
 Needs the .NET 8 SDK.
