@@ -12,7 +12,35 @@ TileZed and BuildingEd). It does not replace them.
 
 ## Status
 
-Early development. Windows first.
+Early development. Windows first. Today it is a command line tool; the
+step-by-step window comes next.
+
+## Command line
+
+```
+pzmw detect
+```
+
+Finds Steam, reads its library list, and reports every Project Zomboid install
+and whether it is Build 42.
+
+```
+pzmw configure --tools <PZ Mapping Tools folder> --tiles <Tiles folder> [--game <folder>] [--config <folder>]
+```
+
+Writes `settings/PZTools.ini` in the PZ Mapping Tools folder, so PZWorldEd,
+TileZed and BuildingEd all start with the right Tiles, config and game folders.
+Other settings in the file are kept.
+
+## Building
+
+Needs the .NET 8 SDK.
+
+```
+dotnet build
+dotnet test
+dotnet run --project src/PzMapWizard.Cli -- detect
+```
 
 ## License
 
