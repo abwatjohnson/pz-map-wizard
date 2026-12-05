@@ -43,11 +43,30 @@ expects. On a Build 42 install this writes about 530 sheets (roughly 350 MB)
 in under a minute. It is skipped when the folder was already built from the
 same game files, so it only needs to run again after a game update.
 
+```
+pzmw new-map --id MyTown --title "My Town" --at 100,100 [--size 2,2]
+```
+
+Creates a PZWorldEd project for a new Build 42 map (in
+`Documents/PZ Map Projects/<id>` unless `--project` is given) and the mod
+folder the game loads it from (in `Zomboid/Workshop/<id>`), already wired
+together: Generate Lots writes straight into the mod's map folder. `--at` is
+the world cell of the map's top-left corner (cells are 256 squares wide; the
+vanilla map covers roughly cells 0-77 across and 0-62 down). It stops if those
+cells are already used by the vanilla map or another map mod on this computer.
+A `NEXT-STEPS.txt` file in the project explains what to do next.
+
+The mod uses the Build 42 layout: `42/mod.info`, and the map under
+`common/media/maps/<id>/` with `map.info`, `spawnpoints.lua` (absolute
+positions, since the game still treats `worldX`/`worldY` as old 300-square
+cells), `objects.lua` and placeholder pictures.
+
 A typical first-time setup:
 
 ```
 pzmw unpack-tiles --tiles "C:\PZMapping\Tiles"
 pzmw configure --tools "C:\PZMapping\PZTools" --tiles "C:\PZMapping\Tiles"
+pzmw new-map --id MyTown --title "My Town" --at 100,100
 ```
 
 ## Building
