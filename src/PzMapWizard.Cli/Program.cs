@@ -1,5 +1,6 @@
 using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Packs;
+using PzMapWizard.Core.Projects;
 using PzMapWizard.Core.PzTools;
 using PzMapWizard.Core.Steam;
 
@@ -23,6 +24,15 @@ public static class Program
               Rebuild the tile sheets the mapping tools need from the game's own
               texture packs into <folder>/2x. Skipped when the folder was already
               built from the same game files, unless --force is given.
+
+          pzmw new-map --id <MyTown> --title "<My Town>" --at <x,y> [--size <w,h>]
+                       [--project <folder>] [--workshop <folder>] [--game <folder>]
+                       [--description "<text>"] [--allow-clash]
+              Create a WorldEd project and a Build 42 mod folder for a new map,
+              wired so Generate Lots writes straight into the mod. --at is the
+              world cell of the top-left corner (256-square cells); --size
+              defaults to 1,1. Stops if the cells are already used by the
+              vanilla map or another installed map, unless --allow-clash.
         """;
 
     public static int Main(string[] args)
@@ -34,6 +44,7 @@ public static class Program
                 "detect" => Detect(),
                 "configure" => Configure(ParseOptions(args.Skip(1))),
                 "unpack-tiles" => UnpackTiles(ParseOptions(args.Skip(1))),
+                "new-map" => NewMap(ParseOptions(args.Skip(1))),
                 null or "help" or "--help" or "-h" => PrintUsage(0),
                 _ => PrintUsage(1),
             };
@@ -136,6 +147,66 @@ public static class Program
         return 0;
     }
 
+    private static int NewMap(Dictionary<string, string> options)
+    {
+        var id = Require(options, "id");
+        var title = options.TryGetValue("title", out var t) ? t : id;
+        var origin = ParsePair(Require(options, "at"), "--at");
+        var size = options.TryGetValue("size", out var s) ? ParsePair(s, "--size") : new CellPos(1, 1);
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var documents = Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+        var project = options.TryGetValue("project", out var p) ? p
+            : Path.Combine(string.IsNullOrEmpty(documents) ? home : documents, "PZ Map Projects", id);
+        var workshop = options.TryGetValue("workshop", out var w) ? w : Path.Combine(home, "Zomboid", "Workshop");
+        options.TryGetValue("description", out var description);
+
+        var map = new NewMapOptions(id, title, origin, size.X, size.Y,
+            Path.GetFullPath(project), Path.GetFullPath(workshop), description ?? "");
+        var problems = NewMapCreator.Validate(map);
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems)
+                Console.Error.WriteLine($"Error: {problem}");
+            return 1;
+        }
+
+        GameInstall? game = null;
+        try { game = ResolveGame(options); }
+        catch (ArgumentException ex) { Console.Error.WriteLine($"Warning: {ex.Message} Skipping the vanilla map check."); }
+
+        var footprint = MapCells.Footprint(origin, size.X, size.Y).ToList();
+        var clashes = CellClashCheck.Find(footprint, game, CellClashCheck.DefaultModRoots(game));
+        foreach (var clash in clashes)
+        {
+            Console.Error.WriteLine(
+                $"{(options.ContainsKey("allow-clash") ? "Warning" : "Error")}: cells " +
+                $"{string.Join(" ", clash.Cells.Take(8))}{(clash.Cells.Count > 8 ? " ..." : "")} " +
+                $"are already used by {clash.MapName} ({clash.Source}).");
+        }
+        if (clashes.Count > 0 && !options.ContainsKey("allow-clash"))
+        {
+            Console.Error.WriteLine("Pick another --at position, or add --allow-clash if you mean to replace those cells.");
+            return 3;
+        }
+
+        var result = NewMapCreator.Create(map);
+        Console.WriteLine($"Created {title}");
+        Console.WriteLine($"  WorldEd project: {result.ProjectFile}");
+        Console.WriteLine($"  Mod folder:      {result.ModFolder}");
+        Console.WriteLine($"  Map files go to: {result.MapFolder}");
+        Console.WriteLine($"  Players start at {result.FirstSpawn.X},{result.FirstSpawn.Y}.");
+        Console.WriteLine($"Next steps are in {Path.Combine(map.ProjectFolder, "NEXT-STEPS.txt")}");
+        return 0;
+    }
+
+    private static CellPos ParsePair(string text, string name)
+    {
+        var parts = text.Split(',', 'x', 'X');
+        if (parts.Length == 2 && int.TryParse(parts[0].Trim(), out var a) && int.TryParse(parts[1].Trim(), out var b))
+            return new CellPos(a, b);
+        throw new ArgumentException($"{name} needs two numbers, like 60,40.");
+    }
+
     private static GameInstall ResolveGame(Dictionary<string, string> options)
     {
         if (options.TryGetValue("game", out var gamePath))
@@ -159,7 +230,7 @@ public static class Program
             ? value
             : throw new ArgumentException($"Missing --{name} <folder>.");
 
-    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force" };
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "allow-clash" };
 
     internal static Dictionary<string, string> ParseOptions(IEnumerable<string> args)
     {
