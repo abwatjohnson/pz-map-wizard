@@ -40,6 +40,10 @@ public static class Program
               Lots output, zombie amounts, spawn points, cells shared with other
               maps, and the Workshop preview picture. Give the map's folder in
               Zomboid/Workshop or its mod folder.
+          pzmw make-pictures <project.pzw> [--title "<text>"]
+              Builds the Workshop preview, mod poster and in-game thumbnail
+              from WorldEd's cell pictures (right-click a cell > Show Thumbnail
+              in WorldEd first).
         """;
 
     public static int Main(string[] args)
@@ -53,11 +57,13 @@ public static class Program
                 "unpack-tiles" => UnpackTiles(ParseOptions(args.Skip(1))),
                 "new-map" => NewMap(ParseOptions(args.Skip(1))),
                 "check" => CheckMap(args.Skip(1).ToArray()),
+                "make-pictures" => MakePictures(args.Skip(1).ToArray()),
                 null or "help" or "--help" or "-h" => PrintUsage(0),
                 _ => PrintUsage(1),
             };
         }
-        catch (ArgumentException ex)
+        catch (Exception ex) when (ex is ArgumentException or IOException or InvalidDataException
+                                       or UnauthorizedAccessException or System.Xml.XmlException)
         {
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
@@ -256,6 +262,21 @@ public static class Program
             ? $"Ready to publish{(warnings > 0 ? $", but look at the {warnings} item(s) marked CHECK" : "")}."
             : $"{problems} problem(s) to fix before publishing.");
         return problems == 0 ? 0 : 4;
+    }
+
+    private static int MakePictures(string[] args)
+    {
+        if (args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal))
+            throw new ArgumentException("Give the WorldEd project file, like: pzmw make-pictures \"Documents\\PZ Map Projects\\MyTown\\MyTown.pzw\"");
+        var options = ParseOptions(args.Skip(1));
+        options.TryGetValue("title", out var title);
+        var result = MapPictures.Make(Path.GetFullPath(args[0]), title);
+        foreach (var path in result.Written)
+            Console.WriteLine($"Wrote {path}");
+        if (result.MissingCells.Count > 0)
+            Console.WriteLine($"No WorldEd picture yet for cell(s) {string.Join(" ", result.MissingCells)}; drawn as plain ground. " +
+                "In WorldEd, right-click those cells and tick Show Thumbnail, then run this again.");
+        return 0;
     }
 
     private static CellPos ParsePair(string text, string name)

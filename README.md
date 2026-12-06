@@ -27,6 +27,8 @@ Early development. Windows first.
 4. **Check before publishing** - after Generate Lots, *Check my map* looks for
    missing files, zombie amounts the game ignores, spawn points outside the map,
    cells shared with other maps, and a Workshop preview that's too big.
+   *Make Workshop pictures* turns WorldEd's cell thumbnails into the Workshop
+   preview, the mod poster and the in-game map thumbnail.
 
 Downloads: every merge into `main` publishes `PzMapWizard.exe` and `pzmw.exe` to
 the [latest release](../../releases/tag/latest).
