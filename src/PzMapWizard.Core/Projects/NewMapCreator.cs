@@ -118,10 +118,14 @@ public static partial class NewMapCreator
     public const int ZombieSpawnPixelsPerCell = CellSize / 8;
 
     /// <summary>
-    /// Zombie amount for every chunk, read from the red channel (0 = none,
-    /// 255 = most). PZWorldEd won't generate lots without this picture.
+    /// Zombie amount for every chunk, read from the red channel. For Build 42
+    /// (native-256) WorldEd copies the value straight into the lot header, and
+    /// the game's own maps use 0-10 (most chunks 0-3; towns up to 10). Values of
+    /// 128 or more read as negative in the game and give no zombies at all.
+    /// WorldEd's heat-map preview shows the value x40. PZWorldEd won't generate
+    /// lots without this picture.
     /// </summary>
-    public const byte DefaultZombieIntensity = 128;
+    public const byte DefaultZombieIntensity = 3;
 
     /// <summary>
     /// Writes the zombie spawn picture Generate Lots requires: one pixel per
@@ -238,8 +242,9 @@ public static partial class NewMapCreator
            {WorkshopItemPath(o)}
 
         zombie_spawn_map.png sets how many zombies appear: one pixel for each
-        8 x 8 area, brighter red means more zombies. It starts at a medium
-        amount everywhere.
+        8 x 8 area. Its red value is the zombie amount: 0 is none, 3 is the
+        starting amount, and the game's busiest towns use about 10. Keep it
+        below 128, because higher values give no zombies at all.
 
         Replace poster.png, thumb.png and preview.png with your own pictures
         before you publish.
