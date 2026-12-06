@@ -98,12 +98,54 @@ public static partial class NewMapCreator
         WritePlaceholder(Path.Combine(map, "thumb.png"), 256, 256, o.Title);
         WritePlaceholder(Path.Combine(WorkshopItemPath(o), "preview.png"), 256, 256, o.Title);
 
+        for (var y = 0; y < o.Height; y++)
+            for (var x = 0; x < o.Width; x++)
+                Write(Path.Combine(o.ProjectFolder, CellMapRelativePath(x, y)),
+                    GrassCellMap.Build(HashCode.Combine(o.Origin.X + x, o.Origin.Y + y)));
+
+        WriteZombieSpawnMap(Path.Combine(o.ProjectFolder, ZombieSpawnMapFileName), o.Width, o.Height);
+
         var project = ProjectFilePath(o);
         Write(project, ProjectXml(o, Path.GetRelativePath(o.ProjectFolder, map)));
         Write(Path.Combine(o.ProjectFolder, "NEXT-STEPS.txt"), NextSteps(o, project, map));
 
         return new NewMapResult(project, mod, map, spawn);
     }
+
+    public const string ZombieSpawnMapFileName = "zombie_spawn_map.png";
+
+    /// <summary>One pixel per 8x8 chunk: 32 pixels per 256-square cell.</summary>
+    public const int ZombieSpawnPixelsPerCell = CellSize / 8;
+
+    /// <summary>
+    /// Zombie amount for every chunk, read from the red channel. For Build 42
+    /// (native-256) WorldEd copies the value straight into the lot header, and
+    /// the game's own maps use 0-10 (most chunks 0-3; towns up to 10). Values of
+    /// 128 or more read as negative in the game and give no zombies at all.
+    /// WorldEd's heat-map preview shows the value x40. PZWorldEd won't generate
+    /// lots without this picture.
+    /// </summary>
+    public const byte DefaultZombieIntensity = 3;
+
+    /// <summary>
+    /// Writes the zombie spawn picture Generate Lots requires: one pixel per
+    /// chunk, so 32x32 pixels per cell, all at a medium zombie amount. Paint
+    /// it darker or brighter red later to change where zombies gather.
+    /// </summary>
+    internal static void WriteZombieSpawnMap(string path, int widthCells, int heightCells)
+    {
+        using var bitmap = new SKBitmap(widthCells * ZombieSpawnPixelsPerCell, heightCells * ZombieSpawnPixelsPerCell,
+            SKColorType.Bgra8888, SKAlphaType.Opaque);
+        bitmap.Erase(new SKColor(DefaultZombieIntensity, 0, 0));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var file = File.Create(path);
+        data.SaveTo(file);
+    }
+
+    /// <summary>Where each cell's grass map goes, relative to the project folder.</summary>
+    internal static string CellMapRelativePath(int x, int y) => $"tmx/{x}_{y}.tmx";
 
     internal static string ModInfo(NewMapOptions o)
     {
@@ -152,18 +194,32 @@ public static partial class NewMapCreator
             $"<world version=\"1.0\" width=\"{o.Width}\" height=\"{o.Height}\" cellFormat=\"native-256\">\n");
         sb.Append(" <GenerateLots>\n");
         sb.Append($"  <exportdir path=\"{A(exportDir)}\" />\n");
+        sb.Append($"  <ZombieSpawnMap path=\"{ZombieSpawnMapFileName}\" />\n");
         sb.Append(CultureInfo.InvariantCulture, $"  <worldOrigin origin=\"{o.Origin.X},{o.Origin.Y}\" />\n");
         sb.Append(" </GenerateLots>\n");
         sb.Append(" <propertyenum name=\"Professions\" choices=\"unemployed\" multi=\"true\" />\n");
         sb.Append(" <propertydef name=\"Professions\" default=\"unemployed\" enum=\"Professions\" />\n");
         sb.Append(" <objecttype name=\"SpawnPoint\" />\n");
         sb.Append(" <objectgroup name=\"SpawnPoint\" color=\"#00b7ff\" defaulttype=\"SpawnPoint\" />\n");
-        sb.Append(" <cell x=\"0\" y=\"0\" map=\"\">\n");
-        sb.Append(CultureInfo.InvariantCulture,
-            $"  <object type=\"SpawnPoint\" group=\"SpawnPoint\" name=\"Start\" x=\"{CellSize / 2}\" y=\"{CellSize / 2}\" level=\"0\" width=\"1\" height=\"1\">\n");
-        sb.Append("   <property name=\"Professions\" value=\"unemployed\" />\n");
-        sb.Append("  </object>\n");
-        sb.Append(" </cell>\n");
+        for (var y = 0; y < o.Height; y++)
+        {
+            for (var x = 0; x < o.Width; x++)
+            {
+                sb.Append(CultureInfo.InvariantCulture,
+                    $" <cell x=\"{x}\" y=\"{y}\" map=\"{CellMapRelativePath(x, y)}\"");
+                if (x != 0 || y != 0)
+                {
+                    sb.Append(" />\n");
+                    continue;
+                }
+                sb.Append(">\n");
+                sb.Append(CultureInfo.InvariantCulture,
+                    $"  <object type=\"SpawnPoint\" group=\"SpawnPoint\" name=\"Start\" x=\"{CellSize / 2}\" y=\"{CellSize / 2}\" level=\"0\" width=\"1\" height=\"1\">\n");
+                sb.Append("   <property name=\"Professions\" value=\"unemployed\" />\n");
+                sb.Append("  </object>\n");
+                sb.Append(" </cell>\n");
+            }
+        }
         sb.Append("</world>\n");
         return sb.ToString();
     }
@@ -173,13 +229,22 @@ public static partial class NewMapCreator
 
         1. Open PZWorldEd and choose File > Open, then pick:
            {project}
-        2. Paint your map cells. Each cell is 256 x 256 squares.
-        3. Choose Tools > Generate Lots. The files go straight into the mod:
+        2. Every cell starts covered in grass. If a cell looks grey,
+           right-click it and tick Show Thumbnail. Right-click a cell and
+           choose Open in TileZed to start painting your map. Each cell is
+           256 x 256 squares.
+        3. Choose File > Generate Lots 8x8 > All Cells... The files go straight
+           into the mod:
            {map}
         4. Start Project Zomboid, enable the "{o.Title}" mod, and pick the map
            when you start a new game. You start in the middle of the first cell.
         5. To share it, use the game's Workshop menu. The mod is already in
            {WorkshopItemPath(o)}
+
+        zombie_spawn_map.png sets how many zombies appear: one pixel for each
+        8 x 8 area. Its red value is the zombie amount: 0 is none, 3 is the
+        starting amount, and the game's busiest towns use about 10. Keep it
+        below 128, because higher values give no zombies at all.
 
         Replace poster.png, thumb.png and preview.png with your own pictures
         before you publish.

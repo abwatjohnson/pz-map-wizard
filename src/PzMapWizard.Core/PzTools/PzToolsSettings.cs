@@ -15,6 +15,11 @@ public static class PzToolsSettings
     /// If this is missing or different, the tools reset the file on start-up.</summary>
     public const int SchemaVersion = 2;
 
+    /// <summary>Qt writes the group named "General" as [%General]; a plain
+    /// [General] section holds root-level keys instead.</summary>
+    public const string GeneralSection = "%General";
+    public const string SchemaKey = "SettingsSchema";
+
     public const string PathsSection = "Paths";
     public const string TilesKey = "TilesDirectory";
     public const string ConfigKey = "ConfigDirectory";
@@ -37,11 +42,19 @@ public static class PzToolsSettings
     public static void Write(PzToolsInstall tools, string tilesDirectory, GameInstall game, string? configDirectory = null)
     {
         var ini = QtIniFile.Load(tools.SettingsFilePath);
-        ini.Set("General", "SettingsSchema", SchemaVersion.ToString());
+        ini.Remove("General", SchemaKey); // written there by older wizard builds
+        ini.Set(GeneralSection, SchemaKey, SchemaVersion.ToString());
         ini.Set(PathsSection, ConfigKey, ToQtPath(configDirectory ?? tools.ConfigPath));
         ini.Set(PathsSection, TilesKey, ToQtPath(tilesDirectory));
         ini.Set(PathsSection, GameKey, ToQtPath(game.RootPath));
         ini.Save(tools.SettingsFilePath);
+    }
+
+    /// <summary>The config folder the tools use: the one in PZTools.ini, else their own config/.</summary>
+    public static string ConfigDirectoryFor(PzToolsInstall tools)
+    {
+        var configured = Read(tools).ConfigDirectory;
+        return string.IsNullOrWhiteSpace(configured) ? tools.ConfigPath : configured;
     }
 
     /// <summary>Qt stores paths with forward slashes and no trailing slash.</summary>

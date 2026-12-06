@@ -90,3 +90,68 @@ public class NewMapTests
         Assert.Empty(CellClashCheck.Find(MapCells.Footprint(new CellPos(0, 0), 1, 1), game, new[] { temp.Combine("Workshop") }));
     }
 }
+
+public class GrassCellMapTests
+{
+    [Fact]
+    public void EveryCellGetsAGrassMapThatTheProjectPointsTo()
+    {
+        using var temp = new TempDir();
+        var o = new NewMapOptions("MyTown", "My Town", new CellPos(100, 100), 2, 2,
+            temp.Combine("projects", "MyTown"), temp.Combine("Workshop"));
+
+        var result = NewMapCreator.Create(o);
+
+        var world = System.Xml.Linq.XDocument.Load(result.ProjectFile).Root!;
+        var cells = world.Elements("cell").ToList();
+        Assert.Equal(4, cells.Count);
+        foreach (var cell in cells)
+        {
+            var mapPath = Path.Combine(o.ProjectFolder, cell.Attribute("map")!.Value);
+            Assert.True(File.Exists(mapPath), mapPath);
+        }
+        Assert.Single(world.Descendants("object"));
+    }
+
+    [Fact]
+    public void GrassMapIsAFullCellOfMediumGrass()
+    {
+        var tmx = System.Xml.Linq.XDocument.Parse(GrassCellMap.Build(seed: 7)).Root!;
+        Assert.Equal("levelisometric", tmx.Attribute("orientation")!.Value);
+        Assert.Equal("256", tmx.Attribute("width")!.Value);
+        Assert.Equal("blends_natural_01", tmx.Element("tileset")!.Attribute("name")!.Value);
+
+        var data = tmx.Element("layer")!.Element("data")!;
+        Assert.Equal("zlib", data.Attribute("compression")!.Value);
+        using var input = new MemoryStream(Convert.FromBase64String(data.Value));
+        using var zlib = new System.IO.Compression.ZLibStream(input, System.IO.Compression.CompressionMode.Decompress);
+        using var raw = new MemoryStream();
+        zlib.CopyTo(raw);
+        var bytes = raw.ToArray();
+
+        Assert.Equal(256 * 256 * 4, bytes.Length);
+        var gids = Enumerable.Range(0, 256 * 256).Select(i => BitConverter.ToUInt32(bytes, i * 4)).ToHashSet();
+        Assert.Subset(new HashSet<uint> { 33, 38, 39, 40 }, gids);
+        Assert.Equal(GrassCellMap.Build(7), GrassCellMap.Build(7));
+    }
+}
+
+public class ZombieSpawnMapTests
+{
+    [Fact]
+    public void ProjectGetsAZombieSpawnPictureCoveringEveryCell()
+    {
+        using var temp = new TempDir();
+        var o = new NewMapOptions("MyTown", "My Town", new CellPos(100, 100), 3, 2,
+            temp.Combine("projects", "MyTown"), temp.Combine("Workshop"));
+
+        var result = NewMapCreator.Create(o);
+
+        var world = System.Xml.Linq.XDocument.Load(result.ProjectFile).Root!;
+        var path = world.Element("GenerateLots")!.Element("ZombieSpawnMap")!.Attribute("path")!.Value;
+        using var picture = SkiaSharp.SKBitmap.Decode(Path.Combine(o.ProjectFolder, path));
+        Assert.Equal(3 * 32, picture.Width);
+        Assert.Equal(2 * 32, picture.Height);
+        Assert.Equal(NewMapCreator.DefaultZombieIntensity, picture.GetPixel(95, 63).Red);
+    }
+}
