@@ -76,7 +76,7 @@ public class PzToolsTests
     {
         using var temp = new TempDir();
         temp.File("PZTools/bin/PZWorldEd.exe");
-        temp.File("PZTools/settings/PZTools.ini", "[Interface]\nTheme=Dark\n");
+        temp.File("PZTools/settings/PZTools.ini", "[General]\nSettingsSchema=2\n\n[Interface]\nTheme=Dark\n");
         temp.File("Tiles/2x/floors_01.png");
         var gameRoot = GameTests.MakeGame(temp, "ProjectZomboid", GameTests.PzpkHeader(1));
         var tools = PzToolsInstall.TryOpen(temp.Combine("PZTools"))!;
@@ -90,7 +90,9 @@ public class PzToolsTests
         Assert.Equal(PzToolsSettings.ToQtPath(gameRoot), paths.GameDirectory);
         var text = File.ReadAllText(tools.SettingsFilePath);
         Assert.Contains("Theme=Dark", text);
-        Assert.Contains("SettingsSchema=2", text);
+        Assert.Contains("[%General]\nSettingsSchema=2", text.ReplaceLineEndings("\n"));
+        Assert.Null(QtIniFile.Load(tools.SettingsFilePath).Get("General", "SettingsSchema"));
+        Assert.Equal(PzToolsSettings.ToQtPath(temp.Combine("PZTools", "config")), PzToolsSettings.ConfigDirectoryFor(tools));
     }
 
     [Fact]

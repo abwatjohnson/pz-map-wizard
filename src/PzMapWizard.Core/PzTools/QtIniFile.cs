@@ -93,6 +93,10 @@ public sealed class QtIniFile
         _lines.Insert(insertAt, newLine);
     }
 
+    /// <summary>Removes a key if present. Returns true if anything was removed.</summary>
+    public bool Remove(string section, string key) =>
+        _lines.RemoveAll(l => Matches(l, section, key)) > 0;
+
     public string ToText()
     {
         var sb = new StringBuilder();

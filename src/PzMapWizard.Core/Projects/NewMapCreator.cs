@@ -225,8 +225,10 @@ public static partial class NewMapCreator
 
         1. Open PZWorldEd and choose File > Open, then pick:
            {project}
-        2. Every cell starts covered in grass. Open a cell to start
-           painting your map. Each cell is 256 x 256 squares.
+        2. Every cell starts covered in grass. If a cell looks grey,
+           right-click it and tick Show Thumbnail. Right-click a cell and
+           choose Open in TileZed to start painting your map. Each cell is
+           256 x 256 squares.
         3. Choose File > Generate Lots 8x8 > All Cells... The files go straight
            into the mod:
            {map}

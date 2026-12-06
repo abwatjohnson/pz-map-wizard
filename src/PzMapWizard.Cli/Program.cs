@@ -27,12 +27,14 @@ public static class Program
 
           pzmw new-map --id <MyTown> --title "<My Town>" --at <x,y> [--size <w,h>]
                        [--project <folder>] [--workshop <folder>] [--game <folder>]
-                       [--description "<text>"] [--allow-clash]
+                       [--description "<text>"] [--tools <folder>] [--allow-clash]
               Create a WorldEd project and a Build 42 mod folder for a new map,
               wired so Generate Lots writes straight into the mod. --at is the
               world cell of the top-left corner (256-square cells); --size
               defaults to 1,1. Stops if the cells are already used by the
               vanilla map or another installed map, unless --allow-clash.
+              With --tools (the PZ Mapping Tools folder), cell previews are
+              switched on in WorldEd for the new project.
         """;
 
     public static int Main(string[] args)
@@ -189,7 +191,27 @@ public static class Program
             return 3;
         }
 
+        PzToolsInstall? tools = null;
+        if (options.TryGetValue("tools", out var toolsPath))
+        {
+            tools = PzToolsInstall.TryOpen(toolsPath)
+                ?? throw new ArgumentException($"No PZWorldEd, TileZed or BuildingEd program found in '{toolsPath}'.");
+        }
+
         var result = NewMapCreator.Create(map);
+        if (tools is not null)
+        {
+            var configDir = PzToolsSettings.ConfigDirectoryFor(tools);
+            if (Directory.Exists(configDir))
+            {
+                WorldEdThumbnails.Show(configDir, result.ProjectFile, footprint.Select(c => (c.X - origin.X, c.Y - origin.Y)));
+                Console.WriteLine("  Cell previews switched on in WorldEd.");
+            }
+            else
+            {
+                Console.Error.WriteLine($"Warning: tools config folder '{configDir}' not found; cell previews not switched on.");
+            }
+        }
         Console.WriteLine($"Created {title}");
         Console.WriteLine($"  WorldEd project: {result.ProjectFile}");
         Console.WriteLine($"  Mod folder:      {result.ModFolder}");
