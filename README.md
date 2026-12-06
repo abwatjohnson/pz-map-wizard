@@ -23,7 +23,9 @@ Early development. Windows first.
    click *Set up the tools*. It copies the game's tile pictures (a few minutes the
    first time) and points WorldEd, TileZed and BuildingEd at them.
 3. **New map** - type a name, pick a free spot (or click *Find a free spot*) and a
-   size, then click *Create my map*. It shows the next steps for WorldEd and the game.
+   size, then click *Create my map*. It shows the next steps, with buttons to open
+   the new map in WorldEd or its first cell in TileZed. *Open an existing map in
+   WorldEd...* opens any .pzw project.
 4. **Check before publishing** - after Generate Lots, *Check my map* looks for
    missing files, zombie amounts the game ignores, spawn points outside the map,
    cells shared with other maps, and a Workshop preview that's too big.

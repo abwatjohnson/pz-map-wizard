@@ -43,6 +43,9 @@ public sealed class MainWindow : Window
     private readonly TextBlock _mapStatus = Status();
     private readonly Button _createButton = new() { Content = "Create my map" };
     private readonly Button _openFolderButton = new() { Content = "Open project folder", IsVisible = false };
+    private readonly Button _worldEdButton = new() { Content = "Open in WorldEd", IsVisible = false };
+    private readonly Button _tileZedButton = new() { Content = "Paint in TileZed", IsVisible = false };
+    private readonly Button _openExistingButton = new() { Content = "Open an existing map in WorldEd..." };
     private readonly TextBox _nextSteps = new()
     {
         IsReadOnly = true, TextWrapping = TextWrapping.Wrap, IsVisible = false,
@@ -55,6 +58,8 @@ public sealed class MainWindow : Window
 
     private bool _idEdited;
     private string? _lastProjectFolder;
+    private string? _lastProjectFile;
+    private string? _lastFirstCellMap;
 
     public MainWindow()
     {
@@ -76,6 +81,9 @@ public sealed class MainWindow : Window
         _setupButton.Click += async (_, _) => await SetUpToolsAsync();
         _createButton.Click += (_, _) => CreateMap();
         _openFolderButton.Click += (_, _) => OpenFolder(_lastProjectFolder);
+        _worldEdButton.Click += (_, _) => Launch(_lastProjectFile, ToolLauncher.OpenInWorldEd, "WorldEd");
+        _tileZedButton.Click += (_, _) => Launch(_lastFirstCellMap, ToolLauncher.OpenInTileZed, "TileZed");
+        _openExistingButton.Click += async (_, _) => await OpenExistingAsync();
         _checkButton.Click += async (_, _) => await CheckMapAsync();
 
         var suggest = new Button { Content = "Find a free spot" };
@@ -118,7 +126,8 @@ public sealed class MainWindow : Window
                         Row(_widthBox, _heightBox),
                         Label("Projects folder"),
                         Row(_projectsBox, BrowseButton(_projectsBox, "Choose where to keep map projects")),
-                        Row(_createButton, _openFolderButton),
+                        Row(_createButton, _openExistingButton),
+                        Row(_worldEdButton, _tileZedButton, _openFolderButton),
                         _mapStatus,
                         _nextSteps),
                     Card("4. Check before publishing",
@@ -247,6 +256,8 @@ public sealed class MainWindow : Window
     {
         _nextSteps.IsVisible = false;
         _openFolderButton.IsVisible = false;
+        _worldEdButton.IsVisible = false;
+        _tileZedButton.IsVisible = false;
 
         var title = _titleBox.Text?.Trim() ?? "";
         var id = _idBox.Text?.Trim() ?? "";
@@ -289,18 +300,69 @@ public sealed class MainWindow : Window
             _settings.Save();
 
             _lastProjectFolder = map.ProjectFolder;
+            _lastProjectFile = result.ProjectFile;
+            _lastFirstCellMap = Path.Combine(map.ProjectFolder, NewMapCreator.CellMapRelativePath(0, 0));
             _checkBox.Text = NewMapCreator.WorkshopItemPath(map);
             Show(_mapStatus, true, $"{title} is ready. Next steps:");
             var stepsFile = Path.Combine(map.ProjectFolder, "NEXT-STEPS.txt");
             _nextSteps.Text = File.Exists(stepsFile) ? File.ReadAllText(stepsFile) : result.ProjectFile;
             _nextSteps.IsVisible = true;
             _openFolderButton.IsVisible = true;
+            _worldEdButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.WorldEd) is not null;
+            _tileZedButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.TileZed) is not null;
             _idEdited = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             Show(_mapStatus, false, $"Something went wrong: {ex.Message}");
         }
+    }
+
+    private void Launch(string? file, Func<PzToolsInstall, string, ProcessStartInfo?> build, string name)
+    {
+        var tools = Tools;
+        if (tools is null)
+        {
+            Show(_mapStatus, false, $"Choose the mapping tools folder in step 2 so the wizard can find {name}.");
+            return;
+        }
+        if (file is null || !File.Exists(file))
+        {
+            Show(_mapStatus, false, $"Couldn't find {file ?? "the map"}.");
+            return;
+        }
+        var info = build(tools, file);
+        if (info is null)
+        {
+            Show(_mapStatus, false, $"{name} isn't in {tools.BinPath}.");
+            return;
+        }
+        try
+        {
+            Process.Start(info)?.Dispose();
+            Show(_mapStatus, true, $"Opening {Path.GetFileName(file)} in {name}. It can take a little while to load the tiles.");
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            Show(_mapStatus, false, $"Couldn't start {name}: {ex.Message}");
+        }
+    }
+
+    private async Task OpenExistingAsync()
+    {
+        var options = new FilePickerOpenOptions
+        {
+            Title = "Choose a WorldEd project",
+            AllowMultiple = false,
+            FileTypeFilter = new[] { new FilePickerFileType("WorldEd project") { Patterns = new[] { "*.pzw" } } },
+        };
+        var projects = _projectsBox.Text?.Trim();
+        if (!string.IsNullOrEmpty(projects) && Directory.Exists(projects))
+            options.SuggestedStartLocation = await StorageProvider.TryGetFolderFromPathAsync(projects);
+        var files = await StorageProvider.OpenFilePickerAsync(options);
+        var path = files.FirstOrDefault()?.TryGetLocalPath();
+        if (path is not null)
+            Launch(path, ToolLauncher.OpenInWorldEd, "WorldEd");
     }
 
     // ---- Step 4 ----

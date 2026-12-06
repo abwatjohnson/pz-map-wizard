@@ -145,7 +145,7 @@ public static partial class NewMapCreator
     }
 
     /// <summary>Where each cell's grass map goes, relative to the project folder.</summary>
-    internal static string CellMapRelativePath(int x, int y) => $"tmx/{x}_{y}.tmx";
+    public static string CellMapRelativePath(int x, int y) => $"tmx/{x}_{y}.tmx";
 
     internal static string ModInfo(NewMapOptions o)
     {
