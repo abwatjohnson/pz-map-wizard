@@ -103,11 +103,41 @@ public static partial class NewMapCreator
                 Write(Path.Combine(o.ProjectFolder, CellMapRelativePath(x, y)),
                     GrassCellMap.Build(HashCode.Combine(o.Origin.X + x, o.Origin.Y + y)));
 
+        WriteZombieSpawnMap(Path.Combine(o.ProjectFolder, ZombieSpawnMapFileName), o.Width, o.Height);
+
         var project = ProjectFilePath(o);
         Write(project, ProjectXml(o, Path.GetRelativePath(o.ProjectFolder, map)));
         Write(Path.Combine(o.ProjectFolder, "NEXT-STEPS.txt"), NextSteps(o, project, map));
 
         return new NewMapResult(project, mod, map, spawn);
+    }
+
+    public const string ZombieSpawnMapFileName = "zombie_spawn_map.png";
+
+    /// <summary>One pixel per 8x8 chunk: 32 pixels per 256-square cell.</summary>
+    public const int ZombieSpawnPixelsPerCell = CellSize / 8;
+
+    /// <summary>
+    /// Zombie amount for every chunk, read from the red channel (0 = none,
+    /// 255 = most). PZWorldEd won't generate lots without this picture.
+    /// </summary>
+    public const byte DefaultZombieIntensity = 128;
+
+    /// <summary>
+    /// Writes the zombie spawn picture Generate Lots requires: one pixel per
+    /// chunk, so 32x32 pixels per cell, all at a medium zombie amount. Paint
+    /// it darker or brighter red later to change where zombies gather.
+    /// </summary>
+    internal static void WriteZombieSpawnMap(string path, int widthCells, int heightCells)
+    {
+        using var bitmap = new SKBitmap(widthCells * ZombieSpawnPixelsPerCell, heightCells * ZombieSpawnPixelsPerCell,
+            SKColorType.Bgra8888, SKAlphaType.Opaque);
+        bitmap.Erase(new SKColor(DefaultZombieIntensity, 0, 0));
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var image = SKImage.FromBitmap(bitmap);
+        using var data = image.Encode(SKEncodedImageFormat.Png, 100);
+        using var file = File.Create(path);
+        data.SaveTo(file);
     }
 
     /// <summary>Where each cell's grass map goes, relative to the project folder.</summary>
@@ -160,6 +190,7 @@ public static partial class NewMapCreator
             $"<world version=\"1.0\" width=\"{o.Width}\" height=\"{o.Height}\" cellFormat=\"native-256\">\n");
         sb.Append(" <GenerateLots>\n");
         sb.Append($"  <exportdir path=\"{A(exportDir)}\" />\n");
+        sb.Append($"  <ZombieSpawnMap path=\"{ZombieSpawnMapFileName}\" />\n");
         sb.Append(CultureInfo.InvariantCulture, $"  <worldOrigin origin=\"{o.Origin.X},{o.Origin.Y}\" />\n");
         sb.Append(" </GenerateLots>\n");
         sb.Append(" <propertyenum name=\"Professions\" choices=\"unemployed\" multi=\"true\" />\n");
@@ -203,6 +234,10 @@ public static partial class NewMapCreator
            when you start a new game. You start in the middle of the first cell.
         5. To share it, use the game's Workshop menu. The mod is already in
            {WorkshopItemPath(o)}
+
+        zombie_spawn_map.png sets how many zombies appear: one pixel for each
+        8 x 8 area, brighter red means more zombies. It starts at a medium
+        amount everywhere.
 
         Replace poster.png, thumb.png and preview.png with your own pictures
         before you publish.

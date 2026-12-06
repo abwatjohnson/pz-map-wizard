@@ -135,3 +135,23 @@ public class GrassCellMapTests
         Assert.Equal(GrassCellMap.Build(7), GrassCellMap.Build(7));
     }
 }
+
+public class ZombieSpawnMapTests
+{
+    [Fact]
+    public void ProjectGetsAZombieSpawnPictureCoveringEveryCell()
+    {
+        using var temp = new TempDir();
+        var o = new NewMapOptions("MyTown", "My Town", new CellPos(100, 100), 3, 2,
+            temp.Combine("projects", "MyTown"), temp.Combine("Workshop"));
+
+        var result = NewMapCreator.Create(o);
+
+        var world = System.Xml.Linq.XDocument.Load(result.ProjectFile).Root!;
+        var path = world.Element("GenerateLots")!.Element("ZombieSpawnMap")!.Attribute("path")!.Value;
+        using var picture = SkiaSharp.SKBitmap.Decode(Path.Combine(o.ProjectFolder, path));
+        Assert.Equal(3 * 32, picture.Width);
+        Assert.Equal(2 * 32, picture.Height);
+        Assert.Equal(NewMapCreator.DefaultZombieIntensity, picture.GetPixel(95, 63).Red);
+    }
+}
