@@ -35,6 +35,11 @@ public static class Program
               vanilla map or another installed map, unless --allow-clash.
               With --tools (the PZ Mapping Tools folder), cell previews are
               switched on in WorldEd for the new project.
+          pzmw check <map folder> [--game <folder>]
+              Checks a map before you publish it: mod and map files, Generate
+              Lots output, zombie amounts, spawn points, cells shared with other
+              maps, and the Workshop preview picture. Give the map's folder in
+              Zomboid/Workshop or its mod folder.
         """;
 
     public static int Main(string[] args)
@@ -47,6 +52,7 @@ public static class Program
                 "configure" => Configure(ParseOptions(args.Skip(1))),
                 "unpack-tiles" => UnpackTiles(ParseOptions(args.Skip(1))),
                 "new-map" => NewMap(ParseOptions(args.Skip(1))),
+                "check" => CheckMap(args.Skip(1).ToArray()),
                 null or "help" or "--help" or "-h" => PrintUsage(0),
                 _ => PrintUsage(1),
             };
@@ -219,6 +225,37 @@ public static class Program
         Console.WriteLine($"  Players start at {result.FirstSpawn.X},{result.FirstSpawn.Y}.");
         Console.WriteLine($"Next steps are in {Path.Combine(map.ProjectFolder, "NEXT-STEPS.txt")}");
         return 0;
+    }
+
+    private static int CheckMap(string[] args)
+    {
+        if (args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal))
+            throw new ArgumentException("Give the map folder to check, like: pzmw check \"%USERPROFILE%\\Zomboid\\Workshop\\MyTown\"");
+        var folder = Path.GetFullPath(args[0]);
+        var options = ParseOptions(args.Skip(1));
+
+        GameInstall? game = null;
+        try { game = ResolveGame(options); }
+        catch (ArgumentException ex) { Console.Error.WriteLine($"Warning: {ex.Message} Skipping the vanilla map check."); }
+
+        var findings = MapChecker.Check(folder, game, CellClashCheck.DefaultModRoots(game));
+        foreach (var finding in findings)
+        {
+            var mark = finding.Level switch
+            {
+                FindingLevel.Ok => "  OK     ",
+                FindingLevel.Warning => "  CHECK  ",
+                _ => "  FIX    ",
+            };
+            Console.WriteLine(mark + finding.Message);
+        }
+
+        var problems = findings.Count(f => f.Level == FindingLevel.Problem);
+        var warnings = findings.Count(f => f.Level == FindingLevel.Warning);
+        Console.WriteLine(problems == 0
+            ? $"Ready to publish{(warnings > 0 ? $", but look at the {warnings} item(s) marked CHECK" : "")}."
+            : $"{problems} problem(s) to fix before publishing.");
+        return problems == 0 ? 0 : 4;
     }
 
     private static CellPos ParsePair(string text, string name)

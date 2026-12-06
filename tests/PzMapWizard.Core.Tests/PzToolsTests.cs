@@ -109,3 +109,22 @@ public class PzToolsTests
         Assert.False(TilesDirectory.IsValid(temp.Combine("C")));
     }
 }
+
+public class ToolLauncherTests
+{
+    [Fact]
+    public void BuildsStartInfoForInstalledProgramsOnly()
+    {
+        using var temp = new TempDir();
+        temp.File("PZTools/bin/PZWorldEd.exe");
+        var tools = PzToolsInstall.TryOpen(temp.Combine("PZTools"))!;
+        var project = temp.File("maps/My Town/MyTown.pzw", "<world/>");
+
+        var info = ToolLauncher.OpenInWorldEd(tools, project)!;
+        Assert.Equal(temp.Combine("PZTools", "bin", "PZWorldEd.exe"), info.FileName);
+        Assert.Equal(new[] { project }, info.ArgumentList);
+        Assert.Equal(tools.BinPath, info.WorkingDirectory);
+
+        Assert.Null(ToolLauncher.OpenInTileZed(tools, project));
+    }
+}

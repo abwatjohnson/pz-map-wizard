@@ -12,8 +12,28 @@ TileZed and BuildingEd). It does not replace them.
 
 ## Status
 
-Early development. Windows first. Today it is a command line tool; the
-step-by-step window comes next.
+Early development. Windows first.
+
+## The wizard window
+
+`PzMapWizard.exe` walks through three steps on one screen:
+
+1. **Project Zomboid** - found through Steam; change it only if you have more than one copy.
+2. **Mapping tools** - pick the PZ Mapping Tools folder and a tiles folder, then
+   click *Set up the tools*. It copies the game's tile pictures (a few minutes the
+   first time) and points WorldEd, TileZed and BuildingEd at them.
+3. **New map** - type a name, pick a free spot (or click *Find a free spot*) and a
+   size, then click *Create my map*. It shows the next steps, with buttons to open
+   the new map in WorldEd or its first cell in TileZed. *Open an existing map in
+   WorldEd...* opens any .pzw project.
+4. **Check before publishing** - after Generate Lots, *Check my map* looks for
+   missing files, zombie amounts the game ignores, spawn points outside the map,
+   cells shared with other maps, and a Workshop preview that's too big.
+
+Downloads: every merge into `main` publishes `PzMapWizard.exe` and `pzmw.exe` to
+the [latest release](../../releases/tag/latest).
+
+The folders you pick are remembered in `%APPDATA%\PzMapWizard\settings.json`.
 
 ## Command line
 
@@ -77,6 +97,19 @@ Needs the .NET 8 SDK.
 dotnet build
 dotnet test
 dotnet run --project src/PzMapWizard.Cli -- detect
+dotnet run --project src/PzMapWizard.App
+```
+
+Screenshots of the window in a few states, for design reviews (no screen needed):
+
+```
+dotnet run --project tools/Screenshots -- screenshots
+```
+
+Single-file Windows builds:
+
+```
+dotnet publish src/PzMapWizard.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
 ```
 
 ## License
