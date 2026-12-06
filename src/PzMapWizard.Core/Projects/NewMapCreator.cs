@@ -98,12 +98,20 @@ public static partial class NewMapCreator
         WritePlaceholder(Path.Combine(map, "thumb.png"), 256, 256, o.Title);
         WritePlaceholder(Path.Combine(WorkshopItemPath(o), "preview.png"), 256, 256, o.Title);
 
+        for (var y = 0; y < o.Height; y++)
+            for (var x = 0; x < o.Width; x++)
+                Write(Path.Combine(o.ProjectFolder, CellMapRelativePath(x, y)),
+                    GrassCellMap.Build(HashCode.Combine(o.Origin.X + x, o.Origin.Y + y)));
+
         var project = ProjectFilePath(o);
         Write(project, ProjectXml(o, Path.GetRelativePath(o.ProjectFolder, map)));
         Write(Path.Combine(o.ProjectFolder, "NEXT-STEPS.txt"), NextSteps(o, project, map));
 
         return new NewMapResult(project, mod, map, spawn);
     }
+
+    /// <summary>Where each cell's grass map goes, relative to the project folder.</summary>
+    internal static string CellMapRelativePath(int x, int y) => $"tmx/{x}_{y}.tmx";
 
     internal static string ModInfo(NewMapOptions o)
     {
@@ -158,12 +166,25 @@ public static partial class NewMapCreator
         sb.Append(" <propertydef name=\"Professions\" default=\"unemployed\" enum=\"Professions\" />\n");
         sb.Append(" <objecttype name=\"SpawnPoint\" />\n");
         sb.Append(" <objectgroup name=\"SpawnPoint\" color=\"#00b7ff\" defaulttype=\"SpawnPoint\" />\n");
-        sb.Append(" <cell x=\"0\" y=\"0\" map=\"\">\n");
-        sb.Append(CultureInfo.InvariantCulture,
-            $"  <object type=\"SpawnPoint\" group=\"SpawnPoint\" name=\"Start\" x=\"{CellSize / 2}\" y=\"{CellSize / 2}\" level=\"0\" width=\"1\" height=\"1\">\n");
-        sb.Append("   <property name=\"Professions\" value=\"unemployed\" />\n");
-        sb.Append("  </object>\n");
-        sb.Append(" </cell>\n");
+        for (var y = 0; y < o.Height; y++)
+        {
+            for (var x = 0; x < o.Width; x++)
+            {
+                sb.Append(CultureInfo.InvariantCulture,
+                    $" <cell x=\"{x}\" y=\"{y}\" map=\"{CellMapRelativePath(x, y)}\"");
+                if (x != 0 || y != 0)
+                {
+                    sb.Append(" />\n");
+                    continue;
+                }
+                sb.Append(">\n");
+                sb.Append(CultureInfo.InvariantCulture,
+                    $"  <object type=\"SpawnPoint\" group=\"SpawnPoint\" name=\"Start\" x=\"{CellSize / 2}\" y=\"{CellSize / 2}\" level=\"0\" width=\"1\" height=\"1\">\n");
+                sb.Append("   <property name=\"Professions\" value=\"unemployed\" />\n");
+                sb.Append("  </object>\n");
+                sb.Append(" </cell>\n");
+            }
+        }
         sb.Append("</world>\n");
         return sb.ToString();
     }
@@ -173,8 +194,10 @@ public static partial class NewMapCreator
 
         1. Open PZWorldEd and choose File > Open, then pick:
            {project}
-        2. Paint your map cells. Each cell is 256 x 256 squares.
-        3. Choose Tools > Generate Lots. The files go straight into the mod:
+        2. Every cell starts covered in grass. Open a cell to start
+           painting your map. Each cell is 256 x 256 squares.
+        3. Choose File > Generate Lots 8x8 > All Cells... The files go straight
+           into the mod:
            {map}
         4. Start Project Zomboid, enable the "{o.Title}" mod, and pick the map
            when you start a new game. You start in the middle of the first cell.
