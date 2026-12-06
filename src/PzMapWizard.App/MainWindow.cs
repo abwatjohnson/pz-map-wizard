@@ -49,6 +49,10 @@ public sealed class MainWindow : Window
         FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12,
     };
 
+    private readonly TextBox _checkBox = PathBox("Your map's folder in Zomboid\\Workshop");
+    private readonly Button _checkButton = new() { Content = "Check my map" };
+    private readonly StackPanel _checkResults = new() { Spacing = 4 };
+
     private bool _idEdited;
     private string? _lastProjectFolder;
 
@@ -72,6 +76,7 @@ public sealed class MainWindow : Window
         _setupButton.Click += async (_, _) => await SetUpToolsAsync();
         _createButton.Click += (_, _) => CreateMap();
         _openFolderButton.Click += (_, _) => OpenFolder(_lastProjectFolder);
+        _checkButton.Click += async (_, _) => await CheckMapAsync();
 
         var suggest = new Button { Content = "Find a free spot" };
         suggest.Click += (_, _) => SuggestSpot();
@@ -116,6 +121,11 @@ public sealed class MainWindow : Window
                         Row(_createButton, _openFolderButton),
                         _mapStatus,
                         _nextSteps),
+                    Card("4. Check before publishing",
+                        "After Generate Lots, check the map for common problems before you share it on the Workshop.",
+                        Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop")),
+                        Row(_checkButton),
+                        _checkResults),
                 },
             },
         };
@@ -279,6 +289,7 @@ public sealed class MainWindow : Window
             _settings.Save();
 
             _lastProjectFolder = map.ProjectFolder;
+            _checkBox.Text = NewMapCreator.WorkshopItemPath(map);
             Show(_mapStatus, true, $"{title} is ready. Next steps:");
             var stepsFile = Path.Combine(map.ProjectFolder, "NEXT-STEPS.txt");
             _nextSteps.Text = File.Exists(stepsFile) ? File.ReadAllText(stepsFile) : result.ProjectFile;
@@ -290,6 +301,66 @@ public sealed class MainWindow : Window
         {
             Show(_mapStatus, false, $"Something went wrong: {ex.Message}");
         }
+    }
+
+    // ---- Step 4 ----
+
+    private async Task CheckMapAsync()
+    {
+        var folder = _checkBox.Text?.Trim() ?? "";
+        _checkResults.Children.Clear();
+        if (folder.Length == 0)
+        {
+            _checkResults.Children.Add(Finding(FindingLevel.Problem, "Choose your map's folder first."));
+            return;
+        }
+
+        _checkButton.IsEnabled = false;
+        try
+        {
+            var game = Game;
+            var findings = await Task.Run(() => MapChecker.Check(Path.GetFullPath(folder), game, CellClashCheck.DefaultModRoots(game)));
+            var problems = findings.Count(f => f.Level == FindingLevel.Problem);
+            var warnings = findings.Count(f => f.Level == FindingLevel.Warning);
+            var summary = new TextBlock
+            {
+                FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+                Text = problems > 0 ? $"{problems} thing{(problems == 1 ? "" : "s")} to fix before publishing."
+                    : warnings > 0 ? "Ready to publish, but have a look at the items marked with !"
+                    : "Ready to publish.",
+                Foreground = problems > 0 ? Bad : Good,
+            };
+            _checkResults.Children.Add(summary);
+            foreach (var finding in findings.OrderByDescending(f => f.Level))
+                _checkResults.Children.Add(Finding(finding.Level, finding.Message));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            _checkResults.Children.Add(Finding(FindingLevel.Problem, $"Couldn't check the map: {ex.Message}"));
+        }
+        finally
+        {
+            _checkButton.IsEnabled = true;
+        }
+    }
+
+    private static Control Finding(FindingLevel level, string message)
+    {
+        var (mark, brush) = level switch
+        {
+            FindingLevel.Ok => ("\u2713", Good),
+            FindingLevel.Warning => ("!", (IBrush)new SolidColorBrush(Color.FromRgb(0xA6, 0x6A, 0x00))),
+            _ => ("\u2717", Bad),
+        };
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(16)));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        var markBlock = new TextBlock { Text = mark, Foreground = brush, FontWeight = FontWeight.Bold };
+        var text = new TextBlock { Text = message, TextWrapping = TextWrapping.Wrap };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(markBlock);
+        grid.Children.Add(text);
+        return grid;
     }
 
     // ---- Helpers ----

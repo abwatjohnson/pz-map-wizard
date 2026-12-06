@@ -24,6 +24,12 @@ Early development. Windows first.
    first time) and points WorldEd, TileZed and BuildingEd at them.
 3. **New map** - type a name, pick a free spot (or click *Find a free spot*) and a
    size, then click *Create my map*. It shows the next steps for WorldEd and the game.
+4. **Check before publishing** - after Generate Lots, *Check my map* looks for
+   missing files, zombie amounts the game ignores, spawn points outside the map,
+   cells shared with other maps, and a Workshop preview that's too big.
+
+Downloads: every merge into `main` publishes `PzMapWizard.exe` and `pzmw.exe` to
+the [latest release](../../releases/tag/latest).
 
 The folders you pick are remembered in `%APPDATA%\PzMapWizard\settings.json`.
 
