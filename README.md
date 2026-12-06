@@ -100,6 +100,12 @@ dotnet run --project src/PzMapWizard.Cli -- detect
 dotnet run --project src/PzMapWizard.App
 ```
 
+Screenshots of the window in a few states, for design reviews (no screen needed):
+
+```
+dotnet run --project tools/Screenshots -- screenshots
+```
+
 Single-file Windows builds:
 
 ```

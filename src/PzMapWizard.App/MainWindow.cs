@@ -19,9 +19,16 @@ namespace PzMapWizard.App;
 /// </summary>
 public sealed class MainWindow : Window
 {
-    private static readonly IBrush Good = new SolidColorBrush(Color.FromRgb(0x1E, 0x7B, 0x34));
-    private static readonly IBrush Bad = new SolidColorBrush(Color.FromRgb(0xB0, 0x2A, 0x2A));
-    private static readonly IBrush Muted = new SolidColorBrush(Color.FromRgb(0x55, 0x55, 0x55));
+    private static readonly IBrush Good = Brush(0x2F, 0x6B, 0x2B);
+    private static readonly IBrush Bad = Brush(0xB3, 0x36, 0x2C);
+    private static readonly IBrush Warn = Brush(0x9A, 0x62, 0x00);
+    private static readonly IBrush Muted = Brush(0x5F, 0x63, 0x5B);
+    private static readonly IBrush Ink = Brush(0x1E, 0x21, 0x1C);
+    private static readonly IBrush Page = Brush(0xF3, 0xF2, 0xEE);
+    private static readonly IBrush Line = Brush(0xE2, 0xE0, 0xD8);
+    private static readonly IBrush HeaderBack = Brush(0x22, 0x2B, 0x20);
+    private static readonly IBrush SuccessBack = Brush(0xEC, 0xF4, 0xE8);
+    private static readonly IBrush SuccessLine = Brush(0xBF, 0xD8, 0xB6);
 
     private readonly WizardSettings _settings = WizardSettings.Load();
 
@@ -33,10 +40,10 @@ public sealed class MainWindow : Window
     private readonly Button _setupButton = new() { Content = "Set up the tools" };
     private readonly ProgressBar _progress = new() { IsIndeterminate = true, IsVisible = false, Height = 6 };
 
-    private readonly TextBox _titleBox = new() { Watermark = "Map name, for example My Town" };
-    private readonly TextBox _idBox = new() { Watermark = "Folder name (filled in for you)" };
-    private readonly NumericUpDown _xBox = Number(0, 1000, 100);
-    private readonly NumericUpDown _yBox = Number(0, 1000, 0);
+    private readonly TextBox _titleBox = new() { Watermark = "For example: My Town" };
+    private readonly TextBox _idBox = new() { Watermark = "Filled in for you" };
+    private readonly NumericUpDown _xBox = Number(0, 1000, 100, spinner: false);
+    private readonly NumericUpDown _yBox = Number(0, 1000, 0, spinner: false);
     private readonly NumericUpDown _widthBox = Number(1, NewMapCreator.MaxCellsPerSide, 1);
     private readonly NumericUpDown _heightBox = Number(1, NewMapCreator.MaxCellsPerSide, 1);
     private readonly TextBox _projectsBox = PathBox("Where map projects are kept");
@@ -46,11 +53,9 @@ public sealed class MainWindow : Window
     private readonly Button _worldEdButton = new() { Content = "Open in WorldEd", IsVisible = false };
     private readonly Button _tileZedButton = new() { Content = "Paint in TileZed", IsVisible = false };
     private readonly Button _openExistingButton = new() { Content = "Open an existing map in WorldEd..." };
-    private readonly TextBox _nextSteps = new()
-    {
-        IsReadOnly = true, TextWrapping = TextWrapping.Wrap, IsVisible = false,
-        FontFamily = new FontFamily("Consolas, Menlo, monospace"), FontSize = 12,
-    };
+    private readonly StackPanel _nextSteps = new() { Spacing = 6 };
+    private readonly Border _successPanel = new() { IsVisible = false };
+    private readonly Dictionary<int, Border> _badges = new();
 
     private readonly TextBox _checkBox = PathBox("Your map's folder in Zomboid\\Workshop");
     private readonly Button _checkButton = new() { Content = "Check my map" };
@@ -64,9 +69,9 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "PZ Map Wizard";
-        Width = 760;
-        Height = 860;
-        MinWidth = 560;
+        Width = 840;
+        Height = 900;
+        MinWidth = 620;
 
         _gameBox.Text = _settings.GameFolder ?? GameLocator.FindInstalls().FirstOrDefault()?.RootPath ?? "";
         _toolsBox.Text = _settings.ToolsFolder ?? "";
@@ -88,53 +93,72 @@ public sealed class MainWindow : Window
 
         var suggest = new Button { Content = "Find a free spot" };
         suggest.Click += (_, _) => SuggestSpot();
+        _setupButton.Classes.Add("accent");
+        _createButton.Classes.Add("accent");
+        _checkButton.Classes.Add("accent");
+        _worldEdButton.Classes.Add("accent");
+        _worldEdButton.IsVisible = _tileZedButton.IsVisible = _openFolderButton.IsVisible = true;
 
-        Content = new ScrollViewer
+        _successPanel.Child = new StackPanel
         {
-            Content = new StackPanel
+            Spacing = 10,
+            Children =
             {
-                Margin = new Thickness(24),
-                Spacing = 16,
-                Children =
+                _nextSteps,
+                Buttons(_worldEdButton, _tileZedButton, _openFolderButton),
+            },
+        };
+        _successPanel.Background = SuccessBack;
+        _successPanel.BorderBrush = SuccessLine;
+        _successPanel.BorderThickness = new Thickness(1);
+        _successPanel.CornerRadius = new CornerRadius(8);
+        _successPanel.Padding = new Thickness(16);
+        _successPanel.Margin = new Thickness(0, 6, 0, 0);
+
+        Background = Page;
+        Content = new DockPanel
+        {
+            Children =
+            {
+                Header(),
+                new ScrollViewer
                 {
-                    new TextBlock { Text = "PZ Map Wizard", FontSize = 26, FontWeight = FontWeight.SemiBold },
-                    new TextBlock
+                    Content = new StackPanel
                     {
-                        Text = "Sets up the PZ Mapping Tools for Build 42 and starts a new map that is ready to open in WorldEd and load in the game.",
-                        TextWrapping = TextWrapping.Wrap, Foreground = Muted,
+                        Margin = new Thickness(28, 24, 28, 32),
+                        MaxWidth = 760,
+                        Spacing = 18,
+                        Children =
+                        {
+                            Card(1, "Project Zomboid",
+                                "The wizard looks for the game through Steam. You only need to change this if you have more than one copy.",
+                                Field("Game folder", Row(_gameBox, BrowseButton(_gameBox, "Choose your Project Zomboid folder"))),
+                                _gameStatus),
+                            Card(2, "Mapping tools",
+                                "Point the wizard at the PZ Mapping Tools. It copies the game's tile pictures for the tools to use (a few minutes the first time) and sets the tools up to find them.",
+                                Field("Mapping tools folder", Row(_toolsBox, BrowseButton(_toolsBox, "Choose the PZ Mapping Tools folder"))),
+                                Field("Tiles folder", Row(_tilesBox, BrowseButton(_tilesBox, "Choose a folder for tile pictures"))),
+                                Buttons(_setupButton),
+                                _progress,
+                                _toolsStatus),
+                            Card(3, "New map",
+                                "Your map is made of cells, each 256 by 256 squares. It sits beside the main map in the game world, so it must not overlap it or any other map mod.",
+                                Columns(Field("Map name", _titleBox), Field("Folder name", _idBox)),
+                                Columns(
+                                    Field("Position in the world (cell X, Y)", Buttons(_xBox, _yBox, suggest)),
+                                    Field("Size (cells wide, tall)", Buttons(_widthBox, _heightBox)),
+                                    3, 2),
+                                Field("Projects folder", Row(_projectsBox, BrowseButton(_projectsBox, "Choose where to keep map projects"))),
+                                Buttons(_createButton, _openExistingButton),
+                                _mapStatus,
+                                _successPanel),
+                            Card(4, "Check before publishing",
+                                "After Generate Lots, check your map for common problems before you share it on the Workshop.",
+                                Field("Your map's Workshop folder", Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop"))),
+                                Buttons(_checkButton),
+                                _checkResults),
+                        },
                     },
-                    Card("1. Project Zomboid",
-                        "Found through Steam. Change it only if you have more than one copy.",
-                        Row(_gameBox, BrowseButton(_gameBox, "Choose your Project Zomboid folder")),
-                        _gameStatus),
-                    Card("2. Mapping tools",
-                        "Choose the PZ Mapping Tools folder. The wizard copies the game's tile pictures into the tiles folder (this takes a few minutes the first time) and points the tools at them.",
-                        Label("Mapping tools folder"),
-                        Row(_toolsBox, BrowseButton(_toolsBox, "Choose the PZ Mapping Tools folder")),
-                        Label("Tiles folder"),
-                        Row(_tilesBox, BrowseButton(_tilesBox, "Choose a folder for tile pictures")),
-                        Row(_setupButton),
-                        _progress,
-                        _toolsStatus),
-                    Card("3. New map",
-                        "Each cell is 256 x 256 squares. The position is where the map sits in the game world; it must not overlap the main map or other map mods.",
-                        Label("Map name"), _titleBox,
-                        Label("Folder name"), _idBox,
-                        Label("Position (cell x, y)"),
-                        Row(_xBox, _yBox, suggest),
-                        Label("Size (cells wide, cells tall)"),
-                        Row(_widthBox, _heightBox),
-                        Label("Projects folder"),
-                        Row(_projectsBox, BrowseButton(_projectsBox, "Choose where to keep map projects")),
-                        Row(_createButton, _openExistingButton),
-                        Row(_worldEdButton, _tileZedButton, _openFolderButton),
-                        _mapStatus,
-                        _nextSteps),
-                    Card("4. Check before publishing",
-                        "After Generate Lots, check the map for common problems before you share it on the Workshop.",
-                        Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop")),
-                        Row(_checkButton),
-                        _checkResults),
                 },
             },
         };
@@ -150,12 +174,15 @@ public sealed class MainWindow : Window
     private void CheckGame()
     {
         var game = Game;
-        if (game is null)
+        if (string.IsNullOrWhiteSpace(_gameBox.Text))
+            Show(_gameStatus, false, "Couldn't find Project Zomboid through Steam. Click Browse and choose the game's folder.");
+        else if (game is null)
             Show(_gameStatus, false, "That folder isn't a Project Zomboid install.");
         else if (game.Build != GameBuild.Build42)
             Show(_gameStatus, false, "This looks like an older version of the game. The wizard is made for Build 42.");
         else
-            Show(_gameStatus, true, "Build 42 found.");
+            Show(_gameStatus, true, "Project Zomboid Build 42 found.");
+        SetDone(1, game is not null && game.Build == GameBuild.Build42);
     }
 
     // ---- Step 2 ----
@@ -180,11 +207,13 @@ public sealed class MainWindow : Window
         if (string.IsNullOrWhiteSpace(_toolsBox.Text))
         {
             Show(_toolsStatus, null, "Choose the folder you unzipped the PZ Mapping Tools into.");
+            SetDone(2, false);
             return;
         }
         if (tools is null)
         {
             Show(_toolsStatus, false, "No PZWorldEd, TileZed or BuildingEd found in that folder.");
+            SetDone(2, false);
             return;
         }
         var tiles = _tilesBox.Text?.Trim() ?? "";
@@ -194,11 +223,12 @@ public sealed class MainWindow : Window
             && SamePath(configured.TilesDirectory, tiles)
             && game is not null && configured.GameDirectory is not null && SamePath(configured.GameDirectory, game.RootPath);
         if (unpacked && pointsHere)
-            Show(_toolsStatus, true, "The tools are set up. You can skip to step 3.");
+            Show(_toolsStatus, true, "The tools are set up. You can go straight to step 3.");
         else if (unpacked)
             Show(_toolsStatus, null, "Tile pictures are ready. Click Set up the tools to point the tools at them.");
         else
             Show(_toolsStatus, null, "Click Set up the tools when you're ready.");
+        SetDone(2, unpacked && pointsHere);
     }
 
     private async Task SetUpToolsAsync()
@@ -224,6 +254,7 @@ public sealed class MainWindow : Window
             _settings.TilesFolder = Path.GetFullPath(tiles);
             _settings.Save();
 
+            SetDone(2, true);
             Show(_toolsStatus, true, result is null
                 ? "Done. Tile pictures were already up to date, and the tools now point at them."
                 : $"Done. Copied {result.SheetsWritten} tile sheets and pointed the tools at them.");
@@ -254,10 +285,7 @@ public sealed class MainWindow : Window
 
     private void CreateMap()
     {
-        _nextSteps.IsVisible = false;
-        _openFolderButton.IsVisible = false;
-        _worldEdButton.IsVisible = false;
-        _tileZedButton.IsVisible = false;
+        _successPanel.IsVisible = false;
 
         var title = _titleBox.Text?.Trim() ?? "";
         var id = _idBox.Text?.Trim() ?? "";
@@ -303,18 +331,43 @@ public sealed class MainWindow : Window
             _lastProjectFile = result.ProjectFile;
             _lastFirstCellMap = Path.Combine(map.ProjectFolder, NewMapCreator.CellMapRelativePath(0, 0));
             _checkBox.Text = NewMapCreator.WorkshopItemPath(map);
-            Show(_mapStatus, true, $"{title} is ready. Next steps:");
-            var stepsFile = Path.Combine(map.ProjectFolder, "NEXT-STEPS.txt");
-            _nextSteps.Text = File.Exists(stepsFile) ? File.ReadAllText(stepsFile) : result.ProjectFile;
-            _nextSteps.IsVisible = true;
-            _openFolderButton.IsVisible = true;
+            Show(_mapStatus, null, "");
+            ShowNextSteps(title);
+            _successPanel.IsVisible = true;
             _worldEdButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.WorldEd) is not null;
             _tileZedButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.TileZed) is not null;
+            SetDone(3, true);
             _idEdited = false;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
             Show(_mapStatus, false, $"Something went wrong: {ex.Message}");
+        }
+    }
+
+    private void ShowNextSteps(string title)
+    {
+        _nextSteps.Children.Clear();
+        _nextSteps.Children.Add(new TextBlock { Text = $"{title} is ready", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Good });
+        var steps = new[]
+        {
+            "Open it in WorldEd. Every cell starts as a field of grass.",
+            "To build, right-click a cell in WorldEd and choose Open in TileZed.",
+            "When you want to try it, choose File > Generate Lots 8x8 > All Cells... in WorldEd.",
+            $"Start Project Zomboid, turn on the \"{title}\" mod, and pick the map when you start a new game.",
+            "Before you share it, use step 4 below to check it.",
+        };
+        for (var i = 0; i < steps.Length; i++)
+        {
+            var grid = new Grid { ColumnSpacing = 8 };
+            grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(18)));
+            grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            var number = new TextBlock { Text = $"{i + 1}.", Foreground = Muted };
+            var text = new TextBlock { Text = steps[i], TextWrapping = TextWrapping.Wrap, Foreground = Ink };
+            Grid.SetColumn(text, 1);
+            grid.Children.Add(number);
+            grid.Children.Add(text);
+            _nextSteps.Children.Add(grid);
         }
     }
 
@@ -453,10 +506,21 @@ public sealed class MainWindow : Window
     {
         void Apply()
         {
-            block.Text = text;
+            block.Text = text.Length == 0 ? "" : (ok switch { true => "\u2713  ", false => "\u26A0  ", null => "" }) + text;
             block.Foreground = ok switch { true => Good, false => Bad, null => Muted };
+            block.IsVisible = text.Length > 0;
         }
         if (Dispatcher.UIThread.CheckAccess()) Apply(); else Dispatcher.UIThread.Post(Apply);
+    }
+
+    private void SetDone(int step, bool done)
+    {
+        if (!_badges.TryGetValue(step, out var badge))
+            return;
+        badge.Background = done ? Good : Brushes.Transparent;
+        badge.BorderBrush = done ? Good : Line;
+        ((TextBlock)badge.Child!).Text = done ? "\u2713" : step.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        ((TextBlock)badge.Child!).Foreground = done ? Brushes.White : Muted;
     }
 
     private Button BrowseButton(TextBox target, string title)
@@ -478,15 +542,42 @@ public sealed class MainWindow : Window
 
     private static TextBox PathBox(string watermark) => new() { Watermark = watermark };
 
-    private static TextBlock Status() => new() { TextWrapping = TextWrapping.Wrap };
+    private static TextBlock Status() => new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0), IsVisible = false };
 
-    private static TextBlock Label(string text) => new() { Text = text, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 4, 0, 0) };
+    private static IBrush Brush(byte r, byte g, byte b) => new SolidColorBrush(Color.FromRgb(r, g, b));
 
-    private static NumericUpDown Number(int min, int max, int value) => new()
+    private static NumericUpDown Number(int min, int max, int value, bool spinner = true) => new()
     {
-        Minimum = min, Maximum = max, Value = value, Increment = 1, FormatString = "0", Width = 130,
+        Minimum = min, Maximum = max, Value = value, Increment = 1, FormatString = "0",
+        ShowButtonSpinner = spinner, Width = spinner ? 112 : 76,
     };
 
+    private static Control Header() => DockTop(new Border
+    {
+        Background = HeaderBack,
+        Padding = new Thickness(28, 20),
+        Child = new StackPanel
+        {
+            Spacing = 4,
+            Children =
+            {
+                new TextBlock { Text = "PZ Map Wizard", FontSize = 24, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
+                new TextBlock
+                {
+                    Text = "Set up the mapping tools and start a Build 42 map that's ready for WorldEd and the game.",
+                    TextWrapping = TextWrapping.Wrap, Foreground = Brush(0xC8, 0xD1, 0xC1),
+                },
+            },
+        },
+    });
+
+    private static Control DockTop(Control control)
+    {
+        DockPanel.SetDock(control, Dock.Top);
+        return control;
+    }
+
+    /// <summary>A text box that fills the row, followed by fixed-size buttons.</summary>
     private static Control Row(params Control[] children)
     {
         var grid = new Grid { ColumnSpacing = 8 };
@@ -501,20 +592,84 @@ public sealed class MainWindow : Window
         return grid;
     }
 
-    private static Control Card(string title, string help, params Control[] content)
+    /// <summary>Controls side by side at their natural size.</summary>
+    private static Control Buttons(params Control[] children)
     {
-        var panel = new StackPanel { Spacing = 6 };
-        panel.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeight.SemiBold });
-        panel.Children.Add(new TextBlock { Text = help, TextWrapping = TextWrapping.Wrap, Foreground = Muted, Margin = new Thickness(0, 0, 0, 6) });
+        var panel = new WrapPanel { ItemSpacing = 8, LineSpacing = 8 };
+        foreach (var child in children)
+        {
+            child.VerticalAlignment = VerticalAlignment.Center;
+            panel.Children.Add(child);
+        }
+        return panel;
+    }
+
+    /// <summary>Two fields side by side, each taking half the width.</summary>
+    private static Control Columns(Control left, Control right, double leftShare = 1, double rightShare = 1)
+    {
+        var grid = new Grid { ColumnSpacing = 16 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition(leftShare, GridUnitType.Star));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(rightShare, GridUnitType.Star));
+        Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    private static Control Field(string label, Control input) => new StackPanel
+    {
+        Spacing = 6,
+        Children =
+        {
+            new TextBlock { Text = label, FontSize = 13, FontWeight = FontWeight.SemiBold, Foreground = Ink },
+            input,
+        },
+    };
+
+    private Control Card(int step, string title, string help, params Control[] content)
+    {
+        var badge = new Border
+        {
+            Width = 30, Height = 30, CornerRadius = new CornerRadius(15),
+            BorderThickness = new Thickness(1.5), BorderBrush = Line,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = step.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                FontWeight = FontWeight.SemiBold, Foreground = Muted,
+                HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
+            },
+        };
+        _badges[step] = badge;
+
+        var heading = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 12,
+            Children = { badge, new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeight.SemiBold, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center } },
+        };
+
+        var panel = new StackPanel { Spacing = 14 };
+        panel.Children.Add(new StackPanel
+        {
+            Spacing = 6,
+            Children =
+            {
+                heading,
+                new TextBlock { Text = help, TextWrapping = TextWrapping.Wrap, Foreground = Muted, Margin = new Thickness(42, 0, 0, 0) },
+            },
+        });
+        var body = new StackPanel { Spacing = 14, Margin = new Thickness(42, 0, 0, 0) };
         foreach (var control in content)
-            panel.Children.Add(control);
+            body.Children.Add(control);
+        panel.Children.Add(body);
+
         return new Border
         {
             Child = panel,
-            Padding = new Thickness(16),
-            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(20, 18, 24, 22),
+            CornerRadius = new CornerRadius(10),
             BorderThickness = new Thickness(1),
-            BorderBrush = new SolidColorBrush(Color.FromRgb(0xDD, 0xDD, 0xDD)),
+            BorderBrush = Line,
             Background = Brushes.White,
         };
     }

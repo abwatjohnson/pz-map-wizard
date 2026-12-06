@@ -45,7 +45,7 @@ public static partial class NewMapCreator
     {
         var problems = new List<string>();
         if (!IdPattern().IsMatch(o.Id))
-            problems.Add("The map id must start with a letter and use only letters, numbers, '-' or '_' (2 to 64 characters).");
+            problems.Add("The folder name (map id) must start with a letter and use only letters, numbers, '-' or '_' (2 to 64 characters).");
         if (string.IsNullOrWhiteSpace(o.Title) || o.Title.Contains('\n') || o.Title.Contains('\r'))
             problems.Add("The map needs a one-line title.");
         if (o.Width < 1 || o.Height < 1 || o.Width > MaxCellsPerSide || o.Height > MaxCellsPerSide)
