@@ -34,7 +34,10 @@ public static class ToolLauncher
             // The tools find config/, settings/ and their DLLs relative to bin/.
             WorkingDirectory = tools.BinPath,
         };
-        info.ArgumentList.Add(Path.GetFullPath(file));
+        // Forward slashes, as Qt's own file dialogs give. WorldEd keys per-project
+        // settings (such as which cell thumbnails to show) by the exact path text,
+        // so a backslash path would not match what the wizard wrote.
+        info.ArgumentList.Add(PzToolsSettings.ToQtPath(file));
         return info;
     }
 }
