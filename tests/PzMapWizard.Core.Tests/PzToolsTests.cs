@@ -122,7 +122,8 @@ public class ToolLauncherTests
 
         var info = ToolLauncher.OpenInWorldEd(tools, project)!;
         Assert.Equal(temp.Combine("PZTools", "bin", "PZWorldEd.exe"), info.FileName);
-        Assert.Equal(new[] { project }, info.ArgumentList);
+        Assert.Equal(new[] { PzToolsSettings.ToQtPath(project) }, info.ArgumentList);
+        Assert.DoesNotContain('\\', info.ArgumentList[0]);
         Assert.Equal(tools.BinPath, info.WorkingDirectory);
 
         Assert.Null(ToolLauncher.OpenInTileZed(tools, project));
