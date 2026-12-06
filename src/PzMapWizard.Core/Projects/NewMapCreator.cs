@@ -246,9 +246,8 @@ public static partial class NewMapCreator
         starting amount, and the game's busiest towns use about 10. Keep it
         below 128, because higher values give no zombies at all.
 
-        Before you publish, make real pictures of your map: in the wizard, click
-        Make Workshop pictures (or run pzmw make-pictures). Or replace
-        poster.png, thumb.png and preview.png with your own pictures.
+        Replace poster.png, thumb.png and preview.png with your own pictures
+        before you publish.
 
         """.Replace("\r\n", "\n");
 

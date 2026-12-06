@@ -51,7 +51,6 @@ public sealed class MainWindow : Window
 
     private readonly TextBox _checkBox = PathBox("Your map's folder in Zomboid\\Workshop");
     private readonly Button _checkButton = new() { Content = "Check my map" };
-    private readonly Button _picturesButton = new() { Content = "Make Workshop pictures" };
     private readonly StackPanel _checkResults = new() { Spacing = 4 };
 
     private bool _idEdited;
@@ -78,7 +77,6 @@ public sealed class MainWindow : Window
         _createButton.Click += (_, _) => CreateMap();
         _openFolderButton.Click += (_, _) => OpenFolder(_lastProjectFolder);
         _checkButton.Click += async (_, _) => await CheckMapAsync();
-        _picturesButton.Click += async (_, _) => await MakePicturesAsync();
 
         var suggest = new Button { Content = "Find a free spot" };
         suggest.Click += (_, _) => SuggestSpot();
@@ -124,9 +122,9 @@ public sealed class MainWindow : Window
                         _mapStatus,
                         _nextSteps),
                     Card("4. Check before publishing",
-                        "After Generate Lots, check the map for common problems before you share it on the Workshop. Make Workshop pictures turns WorldEd's view of your map into the preview, poster and in-game thumbnail.",
+                        "After Generate Lots, check the map for common problems before you share it on the Workshop.",
                         Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop")),
-                        Row(_checkButton, _picturesButton),
+                        Row(_checkButton),
                         _checkResults),
                 },
             },
@@ -343,48 +341,6 @@ public sealed class MainWindow : Window
         finally
         {
             _checkButton.IsEnabled = true;
-        }
-    }
-
-    private async Task MakePicturesAsync()
-    {
-        _checkResults.Children.Clear();
-        var folder = _checkBox.Text?.Trim() ?? "";
-        if (folder.Length == 0)
-        {
-            _checkResults.Children.Add(Finding(FindingLevel.Problem, "Choose your map's folder first."));
-            return;
-        }
-
-        // Workshop/<id> or Workshop/<id>/Contents/mods/<id>: the id names the project.
-        var id = Path.GetFileName(Path.TrimEndingDirectorySeparator(Path.GetFullPath(folder)));
-        var projects = _projectsBox.Text?.Trim() ?? "";
-        var projectFile = Path.Combine(projects, id, id + ".pzw");
-        if (!File.Exists(projectFile))
-        {
-            _checkResults.Children.Add(Finding(FindingLevel.Problem,
-                $"Couldn't find the WorldEd project for {id}. It should be at {projectFile}; check the projects folder in step 3."));
-            return;
-        }
-
-        _picturesButton.IsEnabled = false;
-        try
-        {
-            var result = await Task.Run(() => MapPictures.Make(projectFile));
-            _checkResults.Children.Add(Finding(FindingLevel.Ok,
-                $"Made {result.Written.Count} pictures: the Workshop preview, the mod poster and the in-game thumbnail."));
-            if (result.MissingCells.Count > 0)
-                _checkResults.Children.Add(Finding(FindingLevel.Warning,
-                    $"WorldEd hasn't drawn cell{(result.MissingCells.Count == 1 ? "" : "s")} {string.Join(" ", result.MissingCells)} yet, so they show as plain ground. " +
-                    "In WorldEd, right-click them, tick Show Thumbnail, wait for the picture, then click Make Workshop pictures again."));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or System.Xml.XmlException)
-        {
-            _checkResults.Children.Add(Finding(FindingLevel.Problem, $"Couldn't make the pictures: {ex.Message}"));
-        }
-        finally
-        {
-            _picturesButton.IsEnabled = true;
         }
     }
 
