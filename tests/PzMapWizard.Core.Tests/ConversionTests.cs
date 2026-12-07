@@ -252,6 +252,7 @@ public class ConversionTests
         temp.File($"{root}/12345/mods/{name}/media/maps/{name}/spawnpoints.lua",
             "function SpawnPoints()\nreturn {\n unemployed = {\n { worldX = 43, worldY = 3, posX = 150, posY = 150, posZ = 0 }\n }\n}\nend\n");
         temp.File($"{root}/12345/mods/{name}/media/maps/{name}/objects.lua", "objects = {\n}\n");
+        temp.File($"{root}/12345/mods/{name}/media/maps/{name}/worldmap.xml", "<world version=\"1.0\">\n <cell x=\"43\" y=\"3\"/>\n</world>\n");
         if (ownTiles)
             temp.Bytes($"{root}/12345/mods/{name}/media/texturepacks/{name}.pack", new byte[4]);
         if (build42)
@@ -396,6 +397,8 @@ public class ConversionTests
         Assert.Contains("posX = 13050, posY = 1050", File.ReadAllText(Path.Combine(mapFolder, "spawnpoints.lua")));
         Assert.Contains("by Someone", File.ReadAllText(Path.Combine(result.ModFolder, "42", "mod.info")));
         Assert.True(File.Exists(Path.Combine(result.ModFolder, "42", "poster.png")));
+        Assert.Contains("<cell x=\"43\" y=\"3\"/>", File.ReadAllText(Path.Combine(mapFolder, "worldmap.xml")));
+        Assert.False(File.Exists(Path.Combine(mapFolder, "worldmap-forest.xml")));
         Assert.True(File.Exists(temp.Combine("Workshop", "Riverboat_B42", "preview.png")));
 
         // Converting again replaces the wizard's own mod without complaint.
