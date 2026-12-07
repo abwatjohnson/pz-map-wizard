@@ -9,6 +9,7 @@ public sealed class WizardSettings
     public string? ToolsFolder { get; set; }
     public string? TilesFolder { get; set; }
     public string? ProjectsFolder { get; set; }
+    public string? ReverseMapperFolder { get; set; }
 
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PzMapWizard", "settings.json");

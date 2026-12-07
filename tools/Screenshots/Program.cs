@@ -26,10 +26,19 @@ File.WriteAllText(Path.Combine(tools, "bin", "PZWorldEd.exe"), "");
 File.WriteAllText(Path.Combine(tools, "bin", "TileZed.exe"), "");
 Environment.SetEnvironmentVariable("HOME", home);
 Environment.SetEnvironmentVariable("XDG_CONFIG_HOME", Path.Combine(home, ".config"));
+// An old Build 41 map in Zomboid/mods, and Reverse Mapper Studio, for the convert step.
+var oldMod = Path.Combine(home, "Zomboid", "mods", "Riverboat");
+var oldMap = Path.Combine(oldMod, "media", "maps", "Riverboat");
+Directory.CreateDirectory(oldMap);
+File.WriteAllText(Path.Combine(oldMod, "mod.info"), "name=Louisville Riverboat\nid=Louisville_Riverboat\nauthor=Erika\n");
+File.WriteAllBytes(Path.Combine(oldMap, "43_3.lotheader"), new byte[16]);
+var reverseMapper = Path.Combine(home, "PZReverseMapper");
+Directory.CreateDirectory(reverseMapper);
+File.WriteAllText(Path.Combine(reverseMapper, "PZReverseMapper.exe"), "");
 var settings = Path.Combine(home, ".config", "PzMapWizard");
 Directory.CreateDirectory(settings);
 File.WriteAllText(Path.Combine(settings, "settings.json"),
-    $$"""{ "GameFolder": "{{game}}", "ToolsFolder": "{{tools}}", "ProjectsFolder": "{{Path.Combine(home, "PZ Map Projects")}}" }""");
+    $$"""{ "GameFolder": "{{game}}", "ToolsFolder": "{{tools}}", "ProjectsFolder": "{{Path.Combine(home, "PZ Map Projects")}}", "ReverseMapperFolder": "{{reverseMapper}}" }""");
 
 AppBuilder.Configure<App>()
     .UseSkia()
@@ -53,3 +62,30 @@ Dispatcher.UIThread.RunJobs();
 var create = window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Create my map");
 create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 Save(window, "2-created.png");
+
+window.Height = 2700;
+// Step 4: an old map chosen, showing what to enter in Reverse Mapper Studio.
+var oldMaps = window.GetVisualDescendants().OfType<ComboBox>().First();
+for (var i = 0; i < 50 && oldMaps.ItemCount == 0; i++)
+{
+    Thread.Sleep(100);
+    Dispatcher.UIThread.RunJobs();
+}
+oldMaps.SelectedIndex = 0;
+Dispatcher.UIThread.RunJobs();
+Save(window, "3-convert.png");
+
+// Step 4 finished, with a made-up result, to review the summary.
+var map = PzMapWizard.Core.Conversion.OldMaps.FromFolder(oldMap)!;
+var options = new PzMapWizard.Core.Conversion.ConversionOptions(map, "LouisvilleRiverboat_B42", "Louisville Riverboat (Build 42)",
+    Path.Combine(home, "PZ Map Projects", "LouisvilleRiverboat_B42"), Path.Combine(home, "Zomboid", "Workshop"),
+    PzMapWizard.Core.Game.GameInstall.TryOpen(game)!, Path.Combine(home, "Tiles"));
+var selection = new PzMapWizard.Core.Conversion.ChunkSelection(Enumerable.Range(0, 24).ToList(), 440, 3, true);
+var result = new PzMapWizard.Core.Conversion.ConversionResult("project.pzw", "mod", "map",
+    new[] { new PzMapWizard.Core.Conversion.ConvertedCell(50, 4, "50_4.tmx", selection, 0) },
+    Array.Empty<string>(), new[] { "vegetation_trees_01" }, 6, 9);
+typeof(MainWindow).GetMethod("ShowConversion", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+    .Invoke(window, new object[] { options, result });
+var panel = (Border)typeof(MainWindow).GetField("_convertPanel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
+panel.IsVisible = true;
+Save(window, "4-converted.png");

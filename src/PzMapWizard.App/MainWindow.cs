@@ -3,8 +3,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Input.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using PzMapWizard.Core.Conversion;
 using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Packs;
 using PzMapWizard.Core.Projects;
@@ -14,7 +16,7 @@ using PzMapWizard.Core.Wizard;
 namespace PzMapWizard.App;
 
 /// <summary>
-/// One window, three steps: find the game, set up the mapping tools, create a map.
+/// One window: find the game, set up the mapping tools, create or convert a map, check it.
 /// All the real work is in PzMapWizard.Core; this only collects choices and shows results.
 /// </summary>
 public sealed class MainWindow : Window
@@ -61,6 +63,23 @@ public sealed class MainWindow : Window
     private readonly Button _checkButton = new() { Content = "Check my map" };
     private readonly StackPanel _checkResults = new() { Spacing = 4 };
 
+    private readonly ComboBox _oldMapBox = new() { PlaceholderText = "Looking for old maps...", HorizontalAlignment = HorizontalAlignment.Stretch };
+    private readonly TextBlock _oldMapNote = Status();
+    private readonly TextBox _convertTitleBox = new() { PlaceholderText = "Name for the Build 42 version" };
+    private readonly TextBox _convertIdBox = new() { PlaceholderText = "Filled in for you" };
+    private readonly TextBox _reverseMapperBox = PathBox("Folder with PZ Reverse Mapper");
+    private readonly StackPanel _reverseMapperSteps = new() { Spacing = 8 };
+    private readonly Button _convertButton = new() { Content = "Finish conversion" };
+    private readonly ProgressBar _convertProgress = new() { IsIndeterminate = true, IsVisible = false, Height = 6 };
+    private readonly TextBlock _convertStatus = Status();
+    private readonly StackPanel _convertSummary = new() { Spacing = 6 };
+    private readonly Button _convertWorldEdButton = new() { Content = "Open in WorldEd" };
+    private readonly Button _convertFolderButton = new() { Content = "Open project folder" };
+    private readonly Border _convertPanel = new() { IsVisible = false };
+    private List<OldMap> _oldMaps = new();
+    private bool _convertIdEdited;
+    private string? _lastConvertedProject;
+
     private bool _idEdited;
     private string? _lastProjectFolder;
     private string? _lastProjectFile;
@@ -90,6 +109,25 @@ public sealed class MainWindow : Window
         _tileZedButton.Click += (_, _) => Launch(_lastFirstCellMap, ToolLauncher.OpenInTileZed, "TileZed");
         _openExistingButton.Click += async (_, _) => await OpenExistingAsync();
         _checkButton.Click += async (_, _) => await CheckMapAsync();
+        _oldMapBox.SelectionChanged += (_, _) => OldMapChosen();
+        _convertTitleBox.TextChanged += (_, _) => { if (!_convertIdEdited) _convertIdBox.Text = MapPlacement.IdFromTitle(_convertTitleBox.Text ?? ""); UpdateReverseMapperSteps(); };
+        _convertIdBox.KeyDown += (_, _) => _convertIdEdited = true;
+        _convertIdBox.TextChanged += (_, _) => UpdateReverseMapperSteps();
+        _reverseMapperBox.TextChanged += (_, _) => UpdateReverseMapperSteps();
+        _projectsBox.TextChanged += (_, _) => UpdateReverseMapperSteps();
+        _convertButton.Click += async (_, _) => await ConvertAsync();
+        _convertWorldEdButton.Click += (_, _) => Launch(_lastConvertedProject, ToolLauncher.OpenInWorldEd, "WorldEd", _convertStatus);
+        _convertFolderButton.Click += (_, _) => OpenFolder(_lastConvertedProject is null ? null : Path.GetDirectoryName(_lastConvertedProject));
+        _reverseMapperBox.Text = _settings.ReverseMapperFolder ?? "";
+        _convertButton.Classes.Add("accent");
+        _convertWorldEdButton.Classes.Add("accent");
+        _convertPanel.Child = new StackPanel { Spacing = 10, Children = { _convertSummary, Buttons(_convertWorldEdButton, _convertFolderButton) } };
+        _convertPanel.Background = SuccessBack;
+        _convertPanel.BorderBrush = SuccessLine;
+        _convertPanel.BorderThickness = new Thickness(1);
+        _convertPanel.CornerRadius = new CornerRadius(8);
+        _convertPanel.Padding = new Thickness(16);
+        _convertPanel.Margin = new Thickness(0, 6, 0, 0);
 
         var suggest = new Button { Content = "Find a free spot" };
         suggest.Click += (_, _) => SuggestSpot();
@@ -152,7 +190,18 @@ public sealed class MainWindow : Window
                                 Buttons(_createButton, _openExistingButton),
                                 _mapStatus,
                                 _successPanel),
-                            Card(4, "Check before publishing",
+                            Card(4, "Convert a Build 41 map",
+                                "Bring an old map you're subscribed to into Build 42. PZ Reverse Mapper (free, by Unjammer) reads the old map; the wizard does the rest and keeps only what the map changed, so the game's own Build 42 world shows around it.",
+                                Field("Old map", Row(_oldMapBox, BrowseOldMapButton())),
+                                _oldMapNote,
+                                Columns(Field("Name for the Build 42 version", _convertTitleBox), Field("Folder name", _convertIdBox)),
+                                Field("PZ Reverse Mapper folder", Row(_reverseMapperBox, BrowseButton(_reverseMapperBox, "Choose the folder you unzipped PZ Reverse Mapper into"))),
+                                _reverseMapperSteps,
+                                Buttons(_convertButton),
+                                _convertProgress,
+                                _convertStatus,
+                                _convertPanel),
+                            Card(5, "Check before publishing",
                                 "After Generate Lots, check your map for common problems before you share it on the Workshop.",
                                 Field("Your map's Workshop folder", Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop"))),
                                 Buttons(_checkButton),
@@ -165,6 +214,8 @@ public sealed class MainWindow : Window
 
         CheckGame();
         CheckTools();
+        UpdateReverseMapperSteps();
+        _ = LoadOldMapsAsync();
     }
 
     // ---- Step 1 ----
@@ -355,7 +406,7 @@ public sealed class MainWindow : Window
             "To build, right-click a cell in WorldEd and choose Open in TileZed.",
             "When you want to try it, choose File > Generate Lots 8x8 > All Cells... in WorldEd.",
             $"Start Project Zomboid, turn on the \"{title}\" mod, and pick the map when you start a new game.",
-            "Before you share it, use step 4 below to check it.",
+            "Before you share it, use step 5 below to check it.",
         };
         for (var i = 0; i < steps.Length; i++)
         {
@@ -371,8 +422,9 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void Launch(string? file, Func<PzToolsInstall, string, ProcessStartInfo?> build, string name)
+    private void Launch(string? file, Func<PzToolsInstall, string, ProcessStartInfo?> build, string name, TextBlock? status = null)
     {
+        var _mapStatus = status ?? this._mapStatus;
         var tools = Tools;
         if (tools is null)
         {
@@ -418,7 +470,281 @@ public sealed class MainWindow : Window
             Launch(path, ToolLauncher.OpenInWorldEd, "WorldEd");
     }
 
-    // ---- Step 4 ----
+    // ---- Step 4: convert a Build 41 map ----
+
+    private OldMap? SelectedOldMap =>
+        _oldMapBox.SelectedIndex >= 0 && _oldMapBox.SelectedIndex < _oldMaps.Count ? _oldMaps[_oldMapBox.SelectedIndex] : null;
+
+    private async Task LoadOldMapsAsync()
+    {
+        var game = Game;
+        var maps = await Task.Run(() => OldMaps.Find(CellClashCheck.DefaultModRoots(game)));
+        _oldMaps = maps.ToList();
+        RefreshOldMapList();
+        _oldMapBox.PlaceholderText = _oldMaps.Count == 0
+            ? "No Build 41 maps found in your mods. Click Browse to pick one."
+            : "Choose an old map";
+    }
+
+    private void RefreshOldMapList(OldMap? select = null)
+    {
+        _oldMapBox.ItemsSource = _oldMaps.Select(m =>
+            m.HasOwnTiles ? $"{m.Describe()}  (uses its own tiles)" : m.Describe()).ToList();
+        if (select is not null)
+            _oldMapBox.SelectedIndex = _oldMaps.IndexOf(select);
+    }
+
+    private Button BrowseOldMapButton()
+    {
+        var button = new Button { Content = "Browse..." };
+        button.Click += async (_, _) =>
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose the old map's folder (mods/<mod>/media/maps/<map>)",
+                AllowMultiple = false,
+            });
+            var path = folders.FirstOrDefault()?.TryGetLocalPath();
+            if (path is null)
+                return;
+            var map = OldMaps.FromFolder(path);
+            if (map is null)
+            {
+                Show(_oldMapNote, false, "That folder has no Build 41 map files. Choose the folder with the X_Y.lotheader files in it.");
+                return;
+            }
+            var existing = _oldMaps.FirstOrDefault(m => SamePath(m.MapFolder, map.MapFolder));
+            if (existing is null)
+                _oldMaps.Insert(0, map);
+            RefreshOldMapList(existing ?? map);
+        };
+        return button;
+    }
+
+    private void OldMapChosen()
+    {
+        _convertPanel.IsVisible = false;
+        Show(_convertStatus, null, "");
+        var map = SelectedOldMap;
+        if (map is null)
+        {
+            Show(_oldMapNote, null, "");
+            UpdateReverseMapperSteps();
+            return;
+        }
+        _convertIdEdited = false;
+        _convertTitleBox.Text = $"{map.Title} (Build 42)";
+        _convertIdBox.Text = MapPlacement.IdFromTitle(_convertTitleBox.Text);
+        var by = map.Author.Length > 0 ? $" by {map.Author}" : "";
+        if (map.HasOwnTiles)
+            Show(_oldMapNote, false, $"{map.Title} brings its own tile pictures, so the wizard can't convert it yet. Maps that only use the game's tiles work.");
+        else if (map.HasBuild42Version)
+            Show(_oldMapNote, null, $"{map.Title}{by} already has a Build 42 version from its author. You can still convert the old one to compare.");
+        else
+            Show(_oldMapNote, null, $"{map.Title}{by}: {map.Cells.Count} old cell{(map.Cells.Count == 1 ? "" : "s")} in {map.MapFolder}");
+        UpdateReverseMapperSteps();
+    }
+
+    private string? ConvertOutputFolder()
+    {
+        var projects = _projectsBox.Text?.Trim() ?? "";
+        var id = _convertIdBox.Text?.Trim() ?? "";
+        return projects.Length == 0 || id.Length == 0 ? null : Path.GetFullPath(Path.Combine(projects, id));
+    }
+
+    /// <summary>
+    /// Without the command-line Reverse Mapper, shows exactly what to enter in
+    /// Reverse Mapper Studio, with copy buttons; with it, the wizard runs it itself.
+    /// </summary>
+    private void UpdateReverseMapperSteps()
+    {
+        _reverseMapperSteps.Children.Clear();
+        var folder = _reverseMapperBox.Text?.Trim();
+        var cli = ReverseMapper.FindCli(folder);
+        var studio = ReverseMapper.FindStudio(folder);
+        var map = SelectedOldMap;
+        var game = Game;
+        var output = ConvertOutputFolder();
+        _convertButton.Content = cli is not null ? "Convert my map" : "Finish conversion";
+
+        if (cli is not null)
+        {
+            _reverseMapperSteps.Children.Add(Note("Reverse Mapper's command-line version is here, so the wizard runs it for you."));
+            return;
+        }
+        if (string.IsNullOrEmpty(folder) || studio is null)
+        {
+            var link = new Button { Content = "Get PZ Reverse Mapper" };
+            link.Click += (_, _) => OpenUrl(ReverseMapper.DownloadPage);
+            _reverseMapperSteps.Children.Add(Note(string.IsNullOrEmpty(folder)
+                ? "Download PZ Reverse Mapper, unzip it, and choose its folder above."
+                : "PZReverseMapper.exe isn't in that folder."));
+            _reverseMapperSteps.Children.Add(Buttons(link));
+            return;
+        }
+        if (map is null || game is null || output is null)
+        {
+            _reverseMapperSteps.Children.Add(Note("Choose an old map, and the wizard shows what to enter in Reverse Mapper."));
+            return;
+        }
+
+        var open = new Button { Content = "Open Reverse Mapper" };
+        open.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo(studio) { UseShellExecute = true, WorkingDirectory = Path.GetDirectoryName(studio)! })?.Dispose(); }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException)
+            { Show(_convertStatus, false, $"Couldn't start Reverse Mapper: {ex.Message}"); }
+        };
+        _reverseMapperSteps.Children.Add(Note("In Reverse Mapper, fill in these boxes, then click Run export. Come back here when it says Export finished."));
+        _reverseMapperSteps.Children.Add(CopyLine("Map folder", map.MapFolder));
+        _reverseMapperSteps.Children.Add(CopyLine("Output folder", output));
+        _reverseMapperSteps.Children.Add(CopyLine("Tiles/media", ReverseMapper.TilesFolder(game)));
+        _reverseMapperSteps.Children.Add(CopyLine("Output grid", ReverseMapper.StudioOutputGrid, copy: false));
+        _reverseMapperSteps.Children.Add(Buttons(open));
+    }
+
+    private Control CopyLine(string label, string value, bool copy = true)
+    {
+        var grid = new Grid { ColumnSpacing = 10 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(96)));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
+        var name = new TextBlock { Text = label, Foreground = Muted, VerticalAlignment = VerticalAlignment.Center };
+        var text = new SelectableTextBlock { Text = value, TextWrapping = TextWrapping.Wrap, Foreground = Ink, VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(text, 1);
+        grid.Children.Add(name);
+        grid.Children.Add(text);
+        if (copy)
+        {
+            var button = new Button { Content = "Copy", Padding = new Thickness(10, 3) };
+            button.Click += async (_, _) =>
+            {
+                if (Clipboard is not null)
+                {
+                    await Clipboard.SetTextAsync(value);
+                    button.Content = "Copied";
+                }
+            };
+            Grid.SetColumn(button, 2);
+            grid.Children.Add(button);
+        }
+        return grid;
+    }
+
+    private static TextBlock Note(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Muted };
+
+    private async Task ConvertAsync()
+    {
+        _convertPanel.IsVisible = false;
+        var map = SelectedOldMap;
+        var game = Game;
+        var tiles = _tilesBox.Text?.Trim() ?? "";
+        var output = ConvertOutputFolder();
+        if (map is null) { Show(_convertStatus, false, "Choose an old map first."); return; }
+        if (game is null) { Show(_convertStatus, false, "Fix step 1 first: the game folder isn't right."); return; }
+        if (output is null) { Show(_convertStatus, false, "Give the converted map a folder name, and choose a projects folder in step 3."); return; }
+        if (tiles.Length == 0 || !TileUnpacker.IsUpToDate(game, tiles)) { Show(_convertStatus, false, "Set up the mapping tools first (step 2)."); return; }
+
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var options = new ConversionOptions(map, _convertIdBox.Text?.Trim() ?? "", _convertTitleBox.Text?.Trim() ?? "",
+            output, Path.Combine(home, "Zomboid", "Workshop"), game, TilesDirectory.Normalize(tiles));
+        var cli = ReverseMapper.FindCli(_reverseMapperBox.Text?.Trim());
+
+        _convertButton.IsEnabled = false;
+        _convertProgress.IsVisible = true;
+        try
+        {
+            if (cli is not null)
+            {
+                Show(_convertStatus, null, $"Reverse Mapper is reading {map.Title}...");
+                await Task.Run(() => ReverseMapper.Run(cli, map, output, game, options.Id));
+            }
+
+            var problems = Build41Converter.Validate(options);
+            if (problems.Count > 0) { Show(_convertStatus, false, string.Join("\n", problems)); return; }
+
+            var progress = new Progress<string>(message => Show(_convertStatus, null, message));
+            var result = await Task.Run(() => Build41Converter.Convert(options, progress));
+
+            var tools = Tools;
+            if (tools is not null)
+            {
+                var configDir = PzToolsSettings.ConfigDirectoryFor(tools);
+                if (Directory.Exists(configDir))
+                    WorldEdThumbnails.Show(configDir, result.ProjectFile, Build41Converter.ProjectCells(result.ProjectFile));
+            }
+            _settings.ReverseMapperFolder = _reverseMapperBox.Text?.Trim();
+            _settings.Save();
+
+            _lastConvertedProject = result.ProjectFile;
+            _checkBox.Text = Build41Converter.WorkshopItemPath(options);
+            ShowConversion(options, result);
+            Show(_convertStatus, null, "");
+            _convertPanel.IsVisible = true;
+            _convertWorldEdButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.WorldEd) is not null;
+            SetDone(4, true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException
+                                       or InvalidDataException or InvalidOperationException)
+        {
+            Show(_convertStatus, false, ex.Message);
+        }
+        finally
+        {
+            _convertButton.IsEnabled = true;
+            _convertProgress.IsVisible = false;
+        }
+    }
+
+    private void ShowConversion(ConversionOptions options, ConversionResult result)
+    {
+        _convertSummary.Children.Clear();
+        _convertSummary.Children.Add(new TextBlock { Text = $"{options.Title} is ready", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Good });
+
+        var facts = new List<string>();
+        var kept = result.ChunksKept;
+        facts.Add(result.Cells.All(c => !c.Chunks.HasVanillaCell)
+            ? $"The whole old map was kept: it sits where the game has no map of its own."
+            : $"Kept the {kept} parts of the map (8 x 8 squares each) that differ from the game's own Build 42 map. Everything else, including grass and wild trees, is the game's own.");
+        if (result.RemovedTileSets.Count > 0)
+            facts.Add($"Took out tiles Build 42 no longer has ({string.Join(", ", result.RemovedTileSets)}).");
+        if (result.BlankPictures.Count > 0)
+            facts.Add("Some old trees and bushes show as empty squares in WorldEd. The game still draws them.");
+        facts.Add($"Moved {result.SpawnPoints} spawn point{(result.SpawnPoints == 1 ? "" : "s")} and set zombie amounts for Build 42 (highest {result.MaxZombieIntensity}).");
+        foreach (var fact in facts)
+            _convertSummary.Children.Add(new TextBlock { Text = "\u2022  " + fact, TextWrapping = TextWrapping.Wrap, Foreground = Ink });
+
+        var steps = new[]
+        {
+            "Open it in WorldEd and choose File > Generate Lots 8x8 > All Cells...",
+            $"In Project Zomboid, turn off the original {options.Map.Title} mod, turn on \"{options.Title}\", and start a new game.",
+            "This is someone else's map: keep it to yourself unless the author agrees to you sharing it.",
+        };
+        _convertSummary.Children.Add(new TextBlock { Text = "Next", FontWeight = FontWeight.SemiBold, Foreground = Ink, Margin = new Thickness(0, 4, 0, 0) });
+        for (var i = 0; i < steps.Length; i++)
+            _convertSummary.Children.Add(Numbered(i + 1, steps[i]));
+    }
+
+    private static Control Numbered(int number, string text)
+    {
+        var grid = new Grid { ColumnSpacing = 8 };
+        grid.ColumnDefinitions.Add(new ColumnDefinition(new GridLength(18)));
+        grid.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+        var label = new TextBlock { Text = $"{number}.", Foreground = Muted };
+        var body = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Foreground = Ink };
+        Grid.SetColumn(body, 1);
+        grid.Children.Add(label);
+        grid.Children.Add(body);
+        return grid;
+    }
+
+    private static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
+    // ---- Step 5 ----
 
     private async Task CheckMapAsync()
     {
@@ -564,7 +890,7 @@ public sealed class MainWindow : Window
                 new TextBlock { Text = "PZ Map Wizard", FontSize = 24, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
                 new TextBlock
                 {
-                    Text = "Set up the mapping tools and start a Build 42 map that's ready for WorldEd and the game.",
+                    Text = "Set up the mapping tools, then start a new Build 42 map or bring an old one over.",
                     TextWrapping = TextWrapping.Wrap, Foreground = Brush(0xC8, 0xD1, 0xC1),
                 },
             },
@@ -583,7 +909,7 @@ public sealed class MainWindow : Window
         var grid = new Grid { ColumnSpacing = 8 };
         for (var i = 0; i < children.Length; i++)
         {
-            var stretch = children[i] is TextBox;
+            var stretch = children[i] is TextBox or ComboBox;
             grid.ColumnDefinitions.Add(new ColumnDefinition(stretch ? GridLength.Star : GridLength.Auto));
             Grid.SetColumn(children[i], i);
             children[i].VerticalAlignment = VerticalAlignment.Center;

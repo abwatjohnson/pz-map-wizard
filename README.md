@@ -16,7 +16,7 @@ Early development. Windows first.
 
 ## The wizard window
 
-`PzMapWizard.exe` walks through three steps on one screen:
+`PzMapWizard.exe` walks through these steps on one screen:
 
 1. **Project Zomboid** - found through Steam; change it only if you have more than one copy.
 2. **Mapping tools** - pick the PZ Mapping Tools folder and a tiles folder, then
@@ -26,7 +26,13 @@ Early development. Windows first.
    size, then click *Create my map*. It shows the next steps, with buttons to open
    the new map in WorldEd or its first cell in TileZed. *Open an existing map in
    WorldEd...* opens any .pzw project.
-4. **Check before publishing** - after Generate Lots, *Check my map* looks for
+4. **Convert a Build 41 map** - pick an old map from your subscribed or installed
+   mods. [PZ Reverse Mapper](https://github.com/Unjammer/PZReverseMapper) (free,
+   by Alree / Unjammer) reads the old map: the wizard shows exactly what to enter
+   in Reverse Mapper Studio, or runs Reverse Mapper's command-line version if you
+   have it. *Finish conversion* then turns the result into a Build 42 WorldEd
+   project and mod (see `pzmw convert` below for what it changes).
+5. **Check before publishing** - after Generate Lots, *Check my map* looks for
    missing files, zombie amounts the game ignores, spawn points outside the map,
    cells shared with other maps, and a Workshop preview that's too big.
 
@@ -80,6 +86,38 @@ The mod uses the Build 42 layout: `42/mod.info`, and the map under
 `common/media/maps/<id>/` with `map.info`, `spawnpoints.lua` (absolute
 positions, since the game still treats `worldX`/`worldY` as old 300-square
 cells), `objects.lua` and placeholder pictures.
+
+```
+pzmw old-maps
+pzmw convert --map <old map folder> --project <folder> --tiles <Tiles folder> [--reverse-mapper <folder>] [--tools <folder>]
+```
+
+`old-maps` lists the Build 41 maps in your subscribed and installed mods.
+`convert` turns one into a Build 42 map. First run PZ Reverse Mapper on the old
+map folder with the output grid set to *Native TMX 256 x 256* and its output in
+`--project` (or give `--reverse-mapper`, a folder with `PZReverseMapper.Cli.exe`,
+and the wizard runs it). Then the wizard:
+
+- compares every 8 x 8 chunk with the game's own Build 42 map and keeps only the
+  chunks the old map really changed (plus any changed chunk touching one), using
+  PZ Mapping Tools' Partial Chunks (`<cell>.tmx.pzchunks`). Old maps replaced
+  whole 300-square cells, so this stops their copy of the Build 41 town from
+  being pasted over the Build 42 one. Grass of any shade, wild trees and bushes
+  don't count as changes, because Build 42 repainted the countryside;
+- takes out tile sets Build 42 no longer has, and writes blank pictures into the
+  Tiles folder (`2x/pzmw-blank`) for the ones the game still uses but draws
+  itself (old trees, ground cover, `jumbo_tree_01`), so WorldEd can export them;
+- marks the project as native-256 and points Generate Lots at a new mod in
+  `Zomboid/Workshop/<id>`, with `lots=Muldraugh, KY` so the game's map shows
+  around it;
+- rescales zombie amounts from Build 41's 0-255 to Build 42's (divided by 10)
+  and turns spawn points into absolute positions.
+
+Maps that bring their own tile pictures can't be converted yet. A converted map
+is still its author's work: keep it to yourself unless they agree to it being shared.
+
+PZ Reverse Mapper's licence allows personal use only, so the wizard never ships
+or copies it.
 
 A typical first-time setup:
 

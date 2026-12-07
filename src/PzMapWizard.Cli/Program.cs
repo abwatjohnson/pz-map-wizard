@@ -1,3 +1,4 @@
+using PzMapWizard.Core.Conversion;
 using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Packs;
 using PzMapWizard.Core.Projects;
@@ -40,6 +41,21 @@ public static class Program
               Lots output, zombie amounts, spawn points, cells shared with other
               maps, and the Workshop preview picture. Give the map's folder in
               Zomboid/Workshop or its mod folder.
+
+          pzmw old-maps [--game <folder>]
+              List the Build 41 maps in your subscribed and installed mods.
+
+          pzmw convert --map <old map folder> --project <folder> --tiles <folder>
+                       [--id <MyMap>] [--title "<name>"] [--workshop <folder>]
+                       [--game <folder>] [--reverse-mapper <folder>] [--tools <folder>]
+              Turn a Build 41 map into a Build 42 WorldEd project and mod.
+              --project is PZ Reverse Mapper's output folder: run Reverse Mapper
+              on the old map folder first with the output grid set to
+              "Native TMX 256 x 256", or give --reverse-mapper (a folder with
+              PZReverseMapper.Cli.exe) to have it run for you. Keeps only the parts
+              the old map changed, takes out tiles Build 42 doesn't have, rescales
+              zombies and spawn points, and makes the mod in Zomboid/Workshop.
+              With --tools, cell previews are switched on in WorldEd.
         """;
 
     public static int Main(string[] args)
@@ -53,6 +69,8 @@ public static class Program
                 "unpack-tiles" => UnpackTiles(ParseOptions(args.Skip(1))),
                 "new-map" => NewMap(ParseOptions(args.Skip(1))),
                 "check" => CheckMap(args.Skip(1).ToArray()),
+                "old-maps" => ListOldMaps(ParseOptions(args.Skip(1))),
+                "convert" => Convert(ParseOptions(args.Skip(1))),
                 null or "help" or "--help" or "-h" => PrintUsage(0),
                 _ => PrintUsage(1),
             };
@@ -61,6 +79,11 @@ public static class Program
         {
             Console.Error.WriteLine($"Error: {ex.Message}");
             return 1;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or InvalidOperationException)
+        {
+            Console.Error.WriteLine($"Error: {ex.Message}");
+            return 2;
         }
     }
 
@@ -256,6 +279,96 @@ public static class Program
             ? $"Ready to publish{(warnings > 0 ? $", but look at the {warnings} item(s) marked CHECK" : "")}."
             : $"{problems} problem(s) to fix before publishing.");
         return problems == 0 ? 0 : 4;
+    }
+
+    private static int ListOldMaps(Dictionary<string, string> options)
+    {
+        var game = ResolveGame(options);
+        var maps = OldMaps.Find(CellClashCheck.DefaultModRoots(game));
+        if (maps.Count == 0)
+        {
+            Console.WriteLine("No Build 41 maps found in your mods.");
+            return 0;
+        }
+        foreach (var map in maps)
+        {
+            var notes = new List<string>();
+            if (map.HasBuild42Version) notes.Add("already has a Build 42 version");
+            if (map.HasOwnTiles) notes.Add("uses its own tiles, can't convert yet");
+            Console.WriteLine($"{map.Describe()}{(notes.Count > 0 ? $"  [{string.Join("; ", notes)}]" : "")}");
+            Console.WriteLine($"  {map.MapFolder}");
+        }
+        return 0;
+    }
+
+    private static int Convert(Dictionary<string, string> options)
+    {
+        var mapFolder = Require(options, "map");
+        var map = OldMaps.FromFolder(mapFolder)
+            ?? throw new ArgumentException($"'{mapFolder}' has no Build 41 map files (X_Y.lotheader).");
+        var game = ResolveGame(options);
+        var title = options.TryGetValue("title", out var t) ? t : $"{map.Title} (Build 42)";
+        var id = options.TryGetValue("id", out var i) ? i : MapPlacement.IdFromTitle(title);
+        var project = Path.GetFullPath(Require(options, "project"));
+        var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+        var workshop = options.TryGetValue("workshop", out var w) ? w : Path.Combine(home, "Zomboid", "Workshop");
+
+        PzToolsInstall? tools = null;
+        if (options.TryGetValue("tools", out var toolsPath))
+        {
+            tools = PzToolsInstall.TryOpen(toolsPath)
+                ?? throw new ArgumentException($"No PZWorldEd, TileZed or BuildingEd program found in '{toolsPath}'.");
+        }
+        var tiles = options.TryGetValue("tiles", out var tilesPath) ? tilesPath
+            : tools is not null ? PzToolsSettings.Read(tools).TilesDirectory
+            : null;
+        if (string.IsNullOrWhiteSpace(tiles))
+            throw new ArgumentException("Missing --tiles <folder> (the mapping tools' Tiles folder).");
+
+        if (options.TryGetValue("reverse-mapper", out var rmFolder))
+        {
+            var cli = ReverseMapper.FindCli(rmFolder)
+                ?? throw new ArgumentException($"No {ReverseMapper.CliExe} in '{rmFolder}'.");
+            Console.WriteLine($"Running Reverse Mapper on {map.MapFolder}...");
+            ReverseMapper.Run(cli, map, project, game, id);
+        }
+
+        var conversion = new ConversionOptions(map, id, title, project, Path.GetFullPath(workshop), game,
+            TilesDirectory.Normalize(tiles));
+        var problems = Build41Converter.Validate(conversion);
+        if (problems.Count > 0)
+        {
+            foreach (var problem in problems)
+                Console.Error.WriteLine($"Error: {problem}");
+            return 1;
+        }
+
+        var result = Build41Converter.Convert(conversion, new Progress<string>(m => Console.WriteLine($"  {m}")));
+        if (tools is not null)
+        {
+            var configDir = PzToolsSettings.ConfigDirectoryFor(tools);
+            if (Directory.Exists(configDir))
+                WorldEdThumbnails.Show(configDir, result.ProjectFile,
+                    Build41Converter.ProjectCells(result.ProjectFile));
+        }
+
+        Console.WriteLine($"Converted {map.Title}");
+        foreach (var cell in result.Cells)
+        {
+            Console.WriteLine(cell.Chunks.IsWholeCell
+                ? $"  Cell {cell.X},{cell.Y}: whole cell kept."
+                : $"  Cell {cell.X},{cell.Y}: kept {cell.Chunks.Selected.Count} of {cell.Chunks.WithContent} areas; the rest matches the game's own map.");
+        }
+        if (result.RemovedTileSets.Count > 0)
+            Console.WriteLine($"  Took out tiles Build 42 doesn't have: {string.Join(", ", result.RemovedTileSets)}" +
+                (result.TilesRemovedInKeptArea > 0 ? $" ({result.TilesRemovedInKeptArea} in the kept areas)." : " (none in the kept areas)."));
+        if (result.BlankPictures.Count > 0)
+            Console.WriteLine($"  Added blank pictures to the Tiles folder for tiles the game draws itself: {string.Join(", ", result.BlankPictures)}.");
+        Console.WriteLine($"  Spawn points: {result.SpawnPoints}. Highest zombie amount: {result.MaxZombieIntensity}.");
+        Console.WriteLine($"  WorldEd project: {result.ProjectFile}");
+        Console.WriteLine($"  Mod folder:      {result.ModFolder}");
+        Console.WriteLine("Next: open the project in WorldEd and run File > Generate Lots 8x8 > All Cells.");
+        return 0;
     }
 
     private static CellPos ParsePair(string text, string name)
