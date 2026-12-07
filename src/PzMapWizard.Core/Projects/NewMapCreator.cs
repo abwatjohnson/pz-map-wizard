@@ -264,7 +264,7 @@ public static partial class NewMapCreator
     }
 
     /// <summary>A plain dark picture with the map title, to replace before publishing.</summary>
-    private static void WritePlaceholder(string path, int width, int height, string title)
+    internal static void WritePlaceholder(string path, int width, int height, string title)
     {
         using var bitmap = new SKBitmap(width, height, SKColorType.Bgra8888, SKAlphaType.Premul);
         using (var canvas = new SKCanvas(bitmap))
