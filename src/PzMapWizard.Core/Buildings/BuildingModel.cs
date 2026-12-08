@@ -46,11 +46,17 @@ public sealed class Furniture
     /// <summary>BuildingEd layer when it isn't the normal furniture layer, such as "WallFurniture" or "FloorFurniture" (rugs).</summary>
     public string? Layer { get; init; }
 
+    /// <summary>False for pieces in the Walls layer that shouldn't get dirt drawn over them, such as garage doors.</summary>
+    public bool Grime { get; init; } = true;
+
     /// <summary>Stands on top of another piece (a TV on its stand, a sink in a counter), not on the floor.</summary>
     public bool OnTop { get; init; }
 
     /// <summary>Takes floor space: not a rug, not hung on a wall and not standing on another piece.</summary>
     public bool TakesFloorSpace => Layer is null && !OnTop;
+
+    /// <summary>Replaces part of a wall (Walls layer), such as a garage door.</summary>
+    public bool IsWall => Layer == "Walls";
 
     /// <summary>The squares the piece covers when placed at (x, y), as BuildingEd lays it out.</summary>
     public IEnumerable<(int X, int Y)> Footprint(int x, int y, Orient orient) =>
@@ -152,5 +158,63 @@ public sealed class Building
         var floor = new BuildingFloor(Width, Height);
         Floors.Add(floor);
         return floor;
+    }
+
+    /// <summary>
+    /// The same building mirrored north to south, so a building whose front
+    /// faces south can stand on the other side of a road facing north.
+    /// Furniture turns with it: a fridge against the south wall ends up
+    /// against the north wall.
+    /// </summary>
+    public Building FlipNorthSouth()
+    {
+        var flipped = new Building(Width, Height)
+        {
+            ExteriorWall = ExteriorWall,
+            Door = Door,
+            DoorFrame = DoorFrame,
+            Window = Window,
+            Curtains = Curtains,
+            RoofCap = RoofCap,
+            RoofSlope = RoofSlope,
+            RoofTop = RoofTop,
+        };
+        flipped.Rooms.AddRange(Rooms);
+        foreach (var floor in Floors)
+        {
+            var f = flipped.AddFloor();
+            for (var y = 0; y < Height; y++)
+                for (var x = 0; x < Width; x++)
+                    f.Rooms[x, Height - 1 - y] = floor.Rooms[x, y];
+            foreach (var o in floor.Objects)
+                f.Objects.Add(Flip(o));
+        }
+        return flipped;
+    }
+
+    private BuildingObject Flip(BuildingObject o) => o switch
+    {
+        // A north-edge wall at y becomes the wall at Height - y; a west-edge one stays on its own row.
+        DoorObject d => d with { Y = d.Dir == 'N' ? Height - d.Y : Height - 1 - d.Y },
+        WindowObject w => w with { Y = w.Dir == 'N' ? Height - w.Y : Height - 1 - w.Y },
+        FurnitureObject f => FlipFurniture(f),
+        RoofObject r => r with { Y = Height - r.Y - r.Height, CappedN = r.CappedS, CappedS = r.CappedN },
+        _ => throw new NotSupportedException(o.GetType().Name),
+    };
+
+    private FurnitureObject FlipFurniture(FurnitureObject f)
+    {
+        var orient = f.Orient switch
+        {
+            Orient.N => Orient.S,
+            Orient.S => Orient.N,
+            Orient.NE => Orient.SE,
+            Orient.SE => Orient.NE,
+            Orient.NW => Orient.SW,
+            Orient.SW => Orient.NW,
+            var other => other,
+        };
+        var depth = f.Furniture.Resolve(orient).Max(t => t.Y) + 1;
+        return f with { Y = Height - f.Y - depth, Orient = orient };
     }
 }

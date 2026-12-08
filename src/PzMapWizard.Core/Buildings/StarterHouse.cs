@@ -19,11 +19,28 @@ public static class StarterHouse
 
     // ---- Building-wide tiles (BuildingEd "Default" template) ----
 
-    public static readonly TileEntry ExteriorWall = new("exterior_walls",
-        ("West", "walls_exterior_house_01_032"), ("North", "walls_exterior_house_01_033"),
-        ("NorthWest", "walls_exterior_house_01_034"), ("SouthEast", "walls_exterior_house_01_035"),
-        ("WestWindow", "walls_exterior_house_01_040"), ("NorthWindow", "walls_exterior_house_01_041"),
-        ("WestDoor", "walls_exterior_house_01_042"), ("NorthDoor", "walls_exterior_house_01_043"));
+    public static readonly TileEntry ExteriorWall = ExteriorWalls(WhiteSiding);
+
+    // First tile of each outside wall finish in walls_exterior_house_01.
+    public const int BlueSiding = 0;
+    public const int RedBrick = 4;
+    public const int OrangeBrick = 16;
+    public const int WhiteSiding = 32;
+    public const int BeigeSiding = 48;
+    public const int DarkBrick = 52;
+
+    /// <summary>
+    /// One outside wall finish from walls_exterior_house_01. Each finish uses
+    /// the same layout from its first tile: walls at +0 to +3, window walls at
+    /// +8 and +9, door walls at +10 and +11.
+    /// </summary>
+    public static TileEntry ExteriorWalls(int first)
+    {
+        string T(int i) => $"walls_exterior_house_01_{first + i:000}";
+        return new TileEntry("exterior_walls",
+            ("West", T(0)), ("North", T(1)), ("NorthWest", T(2)), ("SouthEast", T(3)),
+            ("WestWindow", T(8)), ("NorthWindow", T(9)), ("WestDoor", T(10)), ("NorthDoor", T(11)));
+    }
 
     public static readonly TileEntry Door = new("doors",
         ("West", "fixtures_doors_01_000"), ("North", "fixtures_doors_01_001"),
@@ -79,13 +96,13 @@ public static class StarterHouse
 
     // ---- Room tiles ----
 
-    private static readonly TileEntry HouseWall = new("interior_walls",
+    internal static readonly TileEntry HouseWall = new("interior_walls",
         ("West", "walls_interior_house_03_020"), ("North", "walls_interior_house_03_021"),
         ("NorthWest", "walls_interior_house_03_022"), ("SouthEast", "walls_interior_house_03_023"),
         ("WestWindow", "walls_interior_house_03_028"), ("NorthWindow", "walls_interior_house_03_029"),
         ("WestDoor", "walls_interior_house_03_030"), ("NorthDoor", "walls_interior_house_03_031"));
 
-    private static readonly TileEntry HouseWallTrim = new("interior_wall_trim",
+    internal static readonly TileEntry HouseWallTrim = new("interior_wall_trim",
         ("West", "walls_interior_detailing_01_004"), ("North", "walls_interior_detailing_01_005"),
         ("NorthWest", "walls_interior_detailing_01_006"), ("SouthEast", "walls_interior_detailing_01_007"),
         ("WestWindow", "walls_interior_detailing_01_012"), ("NorthWindow", "walls_interior_detailing_01_013"),
@@ -100,7 +117,7 @@ public static class StarterHouse
     private static readonly TileEntry WoodFloor = new("floors", ("Floor", "floors_interior_tilesandwood_01_043"));
     private static readonly TileEntry Carpet = new("floors", ("Floor", "floors_interior_carpet_01_000"));
     private static readonly TileEntry TileFloor = new("floors", ("Floor", "floors_interior_tilesandwood_01_000"));
-    private static readonly TileEntry Ceiling = new("ceiling", ("Ceiling", "ceilings_01_000"));
+    internal static readonly TileEntry Ceiling = new("ceiling", ("Ceiling", "ceilings_01_000"));
 
     public static readonly RoomStyle LivingRoom = new("livingroom", "livingroom", (112, 68, 22), HouseWall, HouseWallTrim, WoodFloor, Ceiling);
     public static readonly RoomStyle Kitchen = new("kitchen", "kitchen", (205, 145, 160), HouseWall, HouseWallTrim, TileFloor, Ceiling);
@@ -109,7 +126,7 @@ public static class StarterHouse
 
     // ---- Furniture (BuildingEd furniture list) ----
 
-    private static (Orient, (int, int, string)[]) One(Orient o, string tile) => (o, new[] { (0, 0, tile) });
+    internal static (Orient, (int, int, string)[]) One(Orient o, string tile) => (o, new[] { (0, 0, tile) });
 
     public static readonly Furniture DoubleBed = new("double bed",
         (Orient.W, new[] { (0, 0, "furniture_bedding_01_042"), (0, 1, "furniture_bedding_01_040"), (1, 0, "furniture_bedding_01_043"), (1, 1, "furniture_bedding_01_041") }),
@@ -236,11 +253,11 @@ public static class StarterHouse
     /// The front door is in the south wall of the living room, the back door
     /// in the east wall of the kitchen.
     /// </summary>
-    public static Building Build()
+    public static Building Build(int wallFinish = WhiteSiding)
     {
         var b = new Building(Width, Height)
         {
-            ExteriorWall = ExteriorWall,
+            ExteriorWall = ExteriorWalls(wallFinish),
             Door = Door,
             DoorFrame = DoorFrame,
             Window = Window,
@@ -330,15 +347,22 @@ public static class StarterHouse
         Put(Chair, 8, 6, Orient.W);
         Put(Chair, 10, 6, Orient.E);
 
-        // Roof: a gable running west to east on the floor above, with gable ends
-        // capped. Its flat middle sits on a third, empty floor, as BuildingEd
-        // places the flat part of a full-height roof one floor up.
-        var attic = b.AddFloor();
-        attic.Objects.Add(new RoofObject(0, 0, Width, Height, "PeakWE", "Three",
-            CappedW: true, CappedN: false, CappedE: true, CappedS: false,
-            RoofCap, RoofSlope, RoofTop));
-        b.AddFloor();
-
+        AddGableRoof(b);
         return b;
+    }
+
+    /// <summary>
+    /// A full-height gable roof running west to east over the whole building,
+    /// on the floor above, with its gable ends capped. Its flat middle sits on
+    /// a further empty floor, as BuildingEd places the flat part of a
+    /// full-height roof one floor up.
+    /// </summary>
+    internal static void AddGableRoof(Building b)
+    {
+        var attic = b.AddFloor();
+        attic.Objects.Add(new RoofObject(0, 0, b.Width, b.Height, "PeakWE", "Three",
+            CappedW: true, CappedN: false, CappedE: true, CappedS: false,
+            b.RoofCap!, b.RoofSlope!, b.RoofTop!));
+        b.AddFloor();
     }
 }

@@ -30,13 +30,15 @@ public static class Program
           pzmw new-map --id <MyTown> --title "<My Town>" --at <x,y> [--size <w,h>]
                        [--project <folder>] [--workshop <folder>] [--game <folder>]
                        [--description "<text>"] [--tools <folder>] [--allow-clash]
+                       [--starter-town]
               Create a WorldEd project and a Build 42 mod folder for a new map,
               wired so Generate Lots writes straight into the mod. --at is the
               world cell of the top-left corner (256-square cells); --size
               defaults to 1,1. Stops if the cells are already used by the
               vanilla map or another installed map, unless --allow-clash.
               With --tools (the PZ Mapping Tools folder), cell previews are
-              switched on in WorldEd for the new project.
+              switched on in WorldEd for the new project. --starter-town adds a
+              road with three houses, a corner shop and a garage to the first cell.
           pzmw house --out <file.tbx> [--project <file.pzw> --cell <x,y> --at <x,y>]
               Write a small furnished house (two bedrooms, bathroom, living room,
               kitchen, roof) as a BuildingEd building. With --project, also place
@@ -210,7 +212,8 @@ public static class Program
         options.TryGetValue("description", out var description);
 
         var map = new NewMapOptions(id, title, origin, size.X, size.Y,
-            Path.GetFullPath(project), Path.GetFullPath(workshop), description ?? "");
+            Path.GetFullPath(project), Path.GetFullPath(workshop), description ?? "",
+            StarterTown: options.ContainsKey("starter-town"));
         var problems = NewMapCreator.Validate(map);
         if (problems.Count > 0)
         {
@@ -475,7 +478,7 @@ public static class Program
             ? value
             : throw new ArgumentException($"Missing --{name} <folder>.");
 
-    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "allow-clash" };
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "allow-clash", "starter-town" };
 
     internal static Dictionary<string, string> ParseOptions(IEnumerable<string> args)
     {

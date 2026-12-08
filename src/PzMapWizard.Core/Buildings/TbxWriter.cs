@@ -110,6 +110,8 @@ public static class TbxWriter
                         continue;
                     w.WriteStartElement("entry");
                     w.WriteAttributeString("orient", orient.ToString());
+                    if (!f.Grime)
+                        w.WriteAttributeString("grime", "false");
                     foreach (var (x, y, tile) in tiles.OrderBy(t => t.X).ThenBy(t => t.Y))
                     {
                         w.WriteStartElement("tile");
