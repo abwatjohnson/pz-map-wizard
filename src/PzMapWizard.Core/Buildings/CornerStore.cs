@@ -115,16 +115,14 @@ public static class CornerStore
             o.Add(new WindowObject(x, Height, 'N', ShopWindow, null));
 
         // Shelves along the back and the west wall.
-        Put(TallShelves, 0, 0, Orient.W);
-        Put(WallShelves, 0, 2, Orient.W);
+        Put(WallShelves, 0, 1, Orient.W);
         Put(WallShelves, 1, 0, Orient.N);
         Put(TallShelves, 5, 0, Orient.N);
 
-        // A shelving island in the middle: two sets of tall shelves back to back.
-        Put(TallShelves, 2, 3, Orient.N);
-        Put(TallShelves, 2, 4, Orient.S);
-        Put(TallShelves, 4, 3, Orient.N);
-        Put(TallShelves, 4, 4, Orient.S);
+        // A shelving island in the middle: two sets of tall shelves back to
+        // back, with aisles two squares wide all round it so players can pass.
+        Put(TallShelves, 3, 3, Orient.N);
+        Put(TallShelves, 3, 4, Orient.S);
 
         // Till counter in front of the stock room door, reaching the east wall.
         Put(ShopCounter, 7, 5, Orient.N);

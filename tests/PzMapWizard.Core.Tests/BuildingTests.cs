@@ -249,6 +249,36 @@ public class BuildingTests
         Assert.Equal(b.Width * b.Height, cells.Length);
     }
 
+    [Theory]
+    [InlineData("shop")]
+    [InlineData("shop facing north")]
+    public void ShopAislesAreWideEnoughToWalkThrough(string name)
+    {
+        // Group pieces that touch (a counter run, shelves back to back), then
+        // every group must be at least two squares from every other.
+        var groups = FloorStanding(Buildings[name]())
+            .Select(f => (Name: f.Furniture.Name, Squares: f.Furniture.Footprint(f.X, f.Y, f.Orient).ToList()))
+            .ToList();
+        static int Gap(List<(int X, int Y)> a, List<(int X, int Y)> b) =>
+            a.SelectMany(p => b, (p, q) => Math.Max(Math.Abs(p.X - q.X), Math.Abs(p.Y - q.Y))).Min();
+        for (var merged = true; merged;)
+        {
+            merged = false;
+            for (var i = 0; i < groups.Count && !merged; i++)
+                for (var j = i + 1; j < groups.Count && !merged; j++)
+                    if (Gap(groups[i].Squares, groups[j].Squares) <= 1)
+                    {
+                        groups[i] = (groups[i].Name, groups[i].Squares.Concat(groups[j].Squares).ToList());
+                        groups.RemoveAt(j);
+                        merged = true;
+                    }
+        }
+        for (var i = 0; i < groups.Count; i++)
+            for (var j = i + 1; j < groups.Count; j++)
+                Assert.True(Gap(groups[i].Squares, groups[j].Squares) >= 3,
+                    $"Only a one-square gap between the {groups[i].Name} and the {groups[j].Name}.");
+    }
+
     [Fact]
     public void MirroringTwiceGivesTheSameBuilding()
     {
