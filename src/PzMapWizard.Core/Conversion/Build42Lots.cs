@@ -18,6 +18,9 @@ namespace PzMapWizard.Core.Conversion;
 /// </remarks>
 public sealed class Build42Lots
 {
+    /// <summary>A room as Generate Lots wrote it: rectangles in squares from the cell's top-left corner.</summary>
+    public sealed record Room(string Name, int Level, IReadOnlyList<(int X, int Y, int W, int H)> Rects);
+
     public const int CellSize = 256;
     public const int ChunkSize = 8;
     public const int ChunksPerSide = CellSize / ChunkSize;
@@ -28,6 +31,9 @@ public sealed class Build42Lots
     public IReadOnlyList<string> TileNames { get; }
     public int MinLevel { get; }
     public int MaxLevel { get; }
+
+    /// <summary>The rooms in the cell, in the order squares refer to them by number.</summary>
+    public IReadOnlyList<Room> Rooms { get; private init; } = Array.Empty<Room>();
 
     private Build42Lots(IReadOnlyList<string> tileNames, int minLevel, int maxLevel, byte[] pack, long[] offsets)
     {
@@ -70,6 +76,7 @@ public sealed class Build42Lots
             throw new InvalidDataException($"Expected {ChunkSize}-square chunks, found {chunkWidth}. This looks like a Build 41 map.");
         var minLevel = BitConverter.ToInt32(header, at + 8);
         var maxLevel = BitConverter.ToInt32(header, at + 12);
+        var rooms = ReadRooms(header, at + 16);
 
         if (pack.Length < 12 || Encoding.ASCII.GetString(pack, 0, 4) != "LOTP")
             throw new InvalidDataException("This isn't a Build 42 lot pack.");
@@ -79,16 +86,73 @@ public sealed class Build42Lots
         var offsets = new long[chunks];
         for (var i = 0; i < chunks; i++)
             offsets[i] = BitConverter.ToInt64(pack, 12 + i * 8);
-        return new Build42Lots(names, minLevel, maxLevel, pack, offsets);
+        return new Build42Lots(names, minLevel, maxLevel, pack, offsets) { Rooms = rooms };
+    }
+
+    /// <summary>
+    /// The room list after the level range: count, then per room its name ending in
+    /// '\n', level, rectangle count, x y w h each, object count and 3 ints per object.
+    /// A header cut short just gives the rooms read so far.
+    /// </summary>
+    private static List<Room> ReadRooms(byte[] header, int at)
+    {
+        var rooms = new List<Room>();
+        bool Has(int bytes) => at + bytes <= header.Length;
+        int Int()
+        {
+            var v = BitConverter.ToInt32(header, at);
+            at += 4;
+            return v;
+        }
+        if (!Has(4))
+            return rooms;
+        var count = Int();
+        for (var r = 0; r < count; r++)
+        {
+            var end = Array.IndexOf(header, (byte)'\n', at);
+            if (end < 0)
+                break;
+            var name = Encoding.Latin1.GetString(header, at, end - at);
+            at = end + 1;
+            if (!Has(8))
+                break;
+            var level = Int();
+            var rectCount = Int();
+            if (rectCount < 0 || !Has(rectCount * 16 + 4))
+                break;
+            var rects = new List<(int, int, int, int)>(rectCount);
+            for (var i = 0; i < rectCount; i++)
+                rects.Add((Int(), Int(), Int(), Int()));
+            var objects = Int();
+            if (objects < 0 || !Has(objects * 12))
+                break;
+            at += objects * 12;
+            rooms.Add(new Room(name, level, rects));
+        }
+        return rooms;
     }
 
     /// <summary>
     /// The tile names on every non-empty square of one chunk, keyed by
     /// (x, y, level) with x and y from 0 to 7 inside the chunk.
     /// </summary>
-    public Dictionary<(int X, int Y, int Level), string[]> ReadChunk(int chunkX, int chunkY)
+    public Dictionary<(int X, int Y, int Level), string[]> ReadChunk(int chunkX, int chunkY) =>
+        ReadSquares(chunkX, chunkY).ToDictionary(kv => kv.Key, kv => kv.Value.Tiles);
+
+    /// <summary>True when the lot pack has data for the chunk (partial exports leave some out).</summary>
+    public bool HasChunk(int chunkX, int chunkY)
     {
-        var result = new Dictionary<(int, int, int), string[]>();
+        var at = _offsets[chunkX * ChunksPerSide + chunkY];
+        return at >= 0 && at < _pack.Length;
+    }
+
+    /// <summary>
+    /// Like <see cref="ReadChunk"/>, with the room number of each square too
+    /// (an index into <see cref="Rooms"/>, or -1 outside).
+    /// </summary>
+    public Dictionary<(int X, int Y, int Level), (int Room, string[] Tiles)> ReadSquares(int chunkX, int chunkY)
+    {
+        var result = new Dictionary<(int, int, int), (int, string[])>();
         var at = _offsets[chunkX * ChunksPerSide + chunkY];
         if (at < 0 || at >= _pack.Length)
             return result;
@@ -106,7 +170,8 @@ public sealed class Build42Lots
                 pos += 4;
                 continue;
             }
-            pos += 4; // room id
+            var room = BitConverter.ToInt32(_pack, pos);
+            pos += 4;
             var tiles = new string[Math.Max(0, count - 1)];
             for (var t = 0; t < tiles.Length; t++)
             {
@@ -116,7 +181,7 @@ public sealed class Build42Lots
             }
             var level = i / (ChunkSize * ChunkSize) + MinLevel;
             var inLevel = i % (ChunkSize * ChunkSize);
-            result[(inLevel / ChunkSize, inLevel % ChunkSize, level)] = tiles;
+            result[(inLevel / ChunkSize, inLevel % ChunkSize, level)] = (room, tiles);
             i++;
         }
         return result;

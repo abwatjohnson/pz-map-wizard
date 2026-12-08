@@ -806,8 +806,11 @@ public sealed class MainWindow : Window
     {
         _plan = plan;
         var findings = mapFindings.Concat(plan.Findings).ToList();
-        var problems = findings.Count(f => f.Level == FindingLevel.Problem);
-        var warnings = findings.Count(f => f.Level == FindingLevel.Warning);
+        // What's built inside the map (doors, rooms, floors) is worth fixing but doesn't stop an upload.
+        var problems = findings.Count(f => f.Level == FindingLevel.Problem && !f.InsideMap);
+        var warnings = findings.Count(f => f.Level == FindingLevel.Warning && !f.InsideMap);
+        var inside = findings.Where(f => f.InsideMap && f.Level != FindingLevel.Ok)
+            .OrderByDescending(f => f.Level).ToList();
         var ready = problems == 0 && plan.Fixes.Count == 0;
 
         _checkResults.Children.Add(new TextBlock
@@ -815,12 +818,40 @@ public sealed class MainWindow : Window
             FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
             Text = problems > 0 ? $"{problems} thing{(problems == 1 ? "" : "s")} to fix first."
                 : plan.Fixes.Count > 0 ? "Nearly there. The wizard can do the rest."
+                : inside.Count > 0 ? $"Ready to upload, but players could run into {(inside.Count == 1 ? "something" : $"{inside.Count} things")} inside the map. See below."
                 : warnings > 0 ? "Ready to upload. Have a look at the items marked with !"
                 : "Ready to upload.",
             Foreground = problems > 0 ? Bad : Good,
         });
-        foreach (var finding in findings.OrderByDescending(f => f.Level))
+        foreach (var finding in findings.Where(f => !f.InsideMap && f.Level != FindingLevel.Ok).OrderByDescending(f => f.Level))
             _checkResults.Children.Add(Finding(finding.Level, finding.Message));
+
+        if (inside.Count > 0)
+        {
+            _checkResults.Children.Add(new TextBlock
+            {
+                Text = "Inside the map", FontWeight = FontWeight.SemiBold, Foreground = Ink, Margin = new Thickness(0, 8, 0, 0),
+            });
+            _checkResults.Children.Add(Note("Places are given as the cell and the square inside it, the way WorldEd and BuildingEd show them. Fix them in your map, run Generate Lots again, then check again."));
+            foreach (var finding in inside)
+                _checkResults.Children.Add(Finding(finding.Level, finding.Message));
+        }
+
+        var fine = findings.Where(f => f.Level == FindingLevel.Ok).ToList();
+        if (fine.Count > 0)
+        {
+            var list = new StackPanel { Spacing = 4, Margin = new Thickness(0, 4, 0, 0) };
+            foreach (var finding in fine)
+                list.Children.Add(Finding(finding.Level, finding.Message));
+            _checkResults.Children.Add(new Expander
+            {
+                Header = $"{fine.Count} check{(fine.Count == 1 ? "" : "s")} passed",
+                Content = list,
+                IsExpanded = problems == 0 && inside.Count == 0 && warnings == 0,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Margin = new Thickness(0, 8, 0, 0),
+            });
+        }
 
         if (plan.Fixes.Count > 0 && !plan.HasBlockingProblems)
         {

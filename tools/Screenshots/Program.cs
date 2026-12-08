@@ -115,5 +115,33 @@ void Click(string text)
 window.Height = 3300;
 Click("Check my map");
 Save(window, "5-workshop-checked.png");
+
+// The same step showing what the inside-the-map checks look like when they find something.
+{
+    var plan = PzMapWizard.Core.Projects.WorkshopPrep.Plan(
+        Path.Combine(home, "Zomboid", "Workshop", "Riverbend"), PzMapWizard.Core.Projects.WorkshopPrep.DefaultWorkshopFolder());
+    var results = (StackPanel)typeof(MainWindow).GetField("_checkResults", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
+    results.Children.Clear();
+    PzMapWizard.Core.Projects.MapFinding F(PzMapWizard.Core.Projects.FindingLevel l, string m, bool inside = true) => new(l, m, inside);
+    var ok = PzMapWizard.Core.Projects.FindingLevel.Ok;
+    var bad = PzMapWizard.Core.Projects.FindingLevel.Problem;
+    var warn = PzMapWizard.Core.Projects.FindingLevel.Warning;
+    var sample = new List<PzMapWizard.Core.Projects.MapFinding>
+    {
+        F(ok, "Map Riverbend: map.info is fine.", false),
+        F(ok, "Map Riverbend: map files found for 1 cell.", false),
+        F(ok, "Map Riverbend: zombie amounts look right.", false),
+        F(ok, "Map Riverbend: 1 spawn point is inside the map.", false),
+        F(ok, "Map Riverbend: every tile it uses is one the game has."),
+        F(bad, "Map Riverbend: 1 door is blocked by furniture or another solid object right in front of it: in cell 112,10 at 121,114."),
+        F(bad, "Map Riverbend: 1 room has no way in from outside: the cornerstorestorage in cell 112,10 at 121,112. Check for a missing door, or a door with a wall or furniture behind it."),
+        F(warn, "Map Riverbend: 1 room can only be reached by climbing through a window: the bathroom in cell 112,10 at 103,111. That's fine if you meant it."),
+        F(ok, "Map Riverbend: spawn points are on clear floor."),
+    };
+    typeof(MainWindow).GetMethod("ShowPlan", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!
+        .Invoke(window, new object[] { plan, sample });
+    Dispatcher.UIThread.RunJobs();
+    Save(window, "5b-workshop-inside-map.png");
+}
 Click("Prepare for upload");
 Save(window, "6-workshop-ready.png");

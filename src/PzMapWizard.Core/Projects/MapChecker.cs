@@ -11,8 +11,12 @@ public enum FindingLevel
     Problem,
 }
 
-/// <summary>One result of checking a map mod, in plain language.</summary>
-public sealed record MapFinding(FindingLevel Level, string Message);
+/// <summary>
+/// One result of checking a map mod, in plain language. <paramref name="InsideMap"/>
+/// marks findings about what's built in the map (doors, rooms, floors), which are worth
+/// fixing but don't stop the map from loading or uploading.
+/// </summary>
+public sealed record MapFinding(FindingLevel Level, string Message, bool InsideMap = false);
 
 /// <summary>
 /// Checks a Build 42 map mod before it is published: the files the game needs,
@@ -42,6 +46,7 @@ public static partial class MapChecker
         void Ok(string m) => findings.Add(new MapFinding(FindingLevel.Ok, m));
         void Warn(string m) => findings.Add(new MapFinding(FindingLevel.Warning, m));
         void Problem(string m) => findings.Add(new MapFinding(FindingLevel.Problem, m));
+        void Add(MapFinding f) => findings.Add(f);
 
         if (!Directory.Exists(folder))
         {
@@ -74,9 +79,10 @@ public static partial class MapChecker
         }
 
         var roots = modRoots.ToList();
+        var defs = new Lazy<TileDefinitions?>(() => game is null ? null : TileDefinitions.LoadGame(game));
         var convertedFrom = workshopItem is null ? null : ConvertedFrom(workshopItem);
         foreach (var mod in mods)
-            CheckMod(mod, game, roots, convertedFrom, Ok, Warn, Problem);
+            CheckMod(mod, game, roots, defs, convertedFrom, Ok, Warn, Problem, Add);
 
         if (workshopItem is not null && checkPreview)
         {
@@ -104,8 +110,8 @@ public static partial class MapChecker
         return findings;
     }
 
-    private static void CheckMod(string mod, GameInstall? game, List<string> modRoots, string? convertedFrom,
-        Action<string> ok, Action<string> warn, Action<string> problem)
+    private static void CheckMod(string mod, GameInstall? game, List<string> modRoots, Lazy<TileDefinitions?> defs, string? convertedFrom,
+        Action<string> ok, Action<string> warn, Action<string> problem, Action<MapFinding> add)
     {
         var name = Path.GetFileName(mod);
         var modInfo = Path.Combine(mod, "42", "mod.info");
@@ -138,11 +144,11 @@ public static partial class MapChecker
         }
 
         foreach (var map in maps)
-            CheckMap(map, game, modRoots, convertedFrom, ok, warn, problem);
+            CheckMap(map, mod, game, modRoots, defs, convertedFrom, ok, warn, problem, add);
     }
 
-    private static void CheckMap(string map, GameInstall? game, List<string> modRoots, string? convertedFrom,
-        Action<string> ok, Action<string> warn, Action<string> problem)
+    private static void CheckMap(string map, string mod, GameInstall? game, List<string> modRoots, Lazy<TileDefinitions?> defs, string? convertedFrom,
+        Action<string> ok, Action<string> warn, Action<string> problem, Action<MapFinding> add)
     {
         var name = Path.GetFileName(map);
 
@@ -177,6 +183,12 @@ public static partial class MapChecker
 
         CheckZombies(map, name, cells, ok, warn, problem);
         CheckSpawns(map, name, cells, ok, warn, problem);
+        // The mod's own tile packs first, then everything installed.
+        MapInspector.Inspect(map, name, cells, defs.Value,
+            () => TileDefinitions.FindInMod(mod).Concat(TileDefinitions.FindInModRoots(modRoots)),
+            m => add(new MapFinding(FindingLevel.Ok, m, true)),
+            m => add(new MapFinding(FindingLevel.Warning, m, true)),
+            m => add(new MapFinding(FindingLevel.Problem, m, true)));
 
         var clashes = CellClashCheck.Find(cells, game, modRoots, ignoreMapFolder: map)
             .Where(c => !string.Equals(c.MapName, name, StringComparison.OrdinalIgnoreCase)) // other copies of this same map

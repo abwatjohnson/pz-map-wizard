@@ -282,11 +282,15 @@ public static class Program
             Console.WriteLine(mark + finding.Message);
         }
 
-        var problems = findings.Count(f => f.Level == FindingLevel.Problem);
+        // Problems inside the map (blocked doors and so on) are worth fixing but don't stop publishing.
+        var problems = findings.Count(f => f.Level == FindingLevel.Problem && !f.InsideMap);
+        var inside = findings.Count(f => f.Level == FindingLevel.Problem && f.InsideMap);
         var warnings = findings.Count(f => f.Level == FindingLevel.Warning);
-        Console.WriteLine(problems == 0
-            ? $"Ready to publish{(warnings > 0 ? $", but look at the {warnings} item(s) marked CHECK" : "")}."
-            : $"{problems} problem(s) to fix before publishing.");
+        Console.WriteLine(problems > 0
+            ? $"{problems} problem(s) to fix before publishing."
+            : inside > 0
+                ? $"Ready to publish, but players could run into the {inside} thing(s) inside the map marked FIX."
+                : $"Ready to publish{(warnings > 0 ? $", but look at the {warnings} item(s) marked CHECK" : "")}.");
         return problems == 0 ? 0 : 4;
     }
 
