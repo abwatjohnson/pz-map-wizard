@@ -234,7 +234,7 @@ public static partial class Build41Converter
 
     /// <summary>
     /// The mini map and world map data. Build 42 needs it in 256-square cells and can't read
-    /// Build 41's .bin copies, so the XML is redrawn and any .bin left from an earlier run is removed.
+    /// Build 41's .bin copies, so each XML file is redrawn with a new .bin beside it.
     /// </summary>
     static void ConvertWorldMap(OldMap map, string mapFolder)
     {
@@ -242,11 +242,11 @@ public static partial class Build41Converter
         {
             var source = Path.Combine(map.MapFolder, name);
             var target = Path.Combine(mapFolder, name);
-            if (File.Exists(target + ".bin"))
-                File.Delete(target + ".bin");
-            if (!File.Exists(source) || OldWorldMap.Convert(source, target) == 0)
-                if (File.Exists(target))
-                    File.Delete(target);
+            if (File.Exists(source) && OldWorldMap.Convert(source, target) > 0)
+                continue;
+            foreach (var stale in new[] { target, target + ".bin" })
+                if (File.Exists(stale))
+                    File.Delete(stale);
         }
     }
 

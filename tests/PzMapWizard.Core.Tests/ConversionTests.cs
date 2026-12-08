@@ -400,7 +400,7 @@ public class ConversionTests
         var worldMap = File.ReadAllText(Path.Combine(mapFolder, "worldmap.xml"));
         Assert.Contains("<cell x=\"50\" y=\"4\">", worldMap); // 43*300+150 = 13050 = 50*256+250
         Assert.Contains("<point x=\"250\" y=\"26\" />", worldMap);
-        Assert.False(File.Exists(Path.Combine(mapFolder, "worldmap.xml.bin")));
+        Assert.True(File.Exists(Path.Combine(mapFolder, "worldmap.xml.bin")));
         Assert.False(File.Exists(Path.Combine(mapFolder, "worldmap-forest.xml")));
         Assert.True(File.Exists(temp.Combine("Workshop", "Riverboat_B42", "preview.png")));
 
@@ -475,6 +475,44 @@ public class ConversionTests
         var corner = cells[(1, 1)].Single().Descendants("point")
             .Select(p => ((int)p.Attribute("x")!, (int)p.Attribute("y")!)).ToHashSet();
         Assert.Equal(new HashSet<(int, int)> { (0, 0), (44, 0), (44, 44), (0, 44) }, corner);
+
+        // The .bin copy, read the way the game reads it (WorldMapBinary, version 2).
+        using (var r = new BinaryReader(File.OpenRead(target + ".bin")))
+        {
+            Assert.Equal("IGMB"u8.ToArray(), r.ReadBytes(4));
+            Assert.Equal(2, r.ReadInt32());
+            Assert.Equal(256, r.ReadInt32());
+            var (width, height) = (r.ReadInt32(), r.ReadInt32());
+            Assert.Equal((2, 2), (width, height));
+            var strings = Enumerable.Range(0, r.ReadInt32())
+                .Select(_ => System.Text.Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt16()))).ToList();
+            var shapes = new List<(int X, int Y, string Type, int Points, string Props)>();
+            for (var i = 0; i < width * height; i++)
+            {
+                var x = r.ReadInt32();
+                if (x == -1) continue;
+                var y = r.ReadInt32();
+                var count = r.ReadInt32();
+                for (var f = 0; f < count; f++)
+                {
+                    var type = strings[r.ReadInt16()];
+                    var points = 0;
+                    for (int ring = 0, rings = r.ReadByte(); ring < rings; ring++)
+                    {
+                        int n = r.ReadInt16();
+                        points += n;
+                        r.ReadBytes(n * 4);
+                    }
+                    var props = string.Join(",", Enumerable.Range(0, r.ReadByte())
+                        .Select(_ => strings[r.ReadInt16()] + "=" + strings[r.ReadInt16()]));
+                    shapes.Add((x, y, type, points, props));
+                }
+            }
+            Assert.Equal(r.BaseStream.Length, r.BaseStream.Position);
+            Assert.Equal(6, shapes.Count);
+            Assert.Contains((1, 1, "Polygon", 4, "natural=forest"), shapes);
+            Assert.Contains((1, 0, "LineString", 2, "highway=primary"), shapes);
+        }
 
         var road = cells[(1, 0)].Single(f => (string)f.Element("geometry")!.Attribute("type")! == "LineString");
         Assert.Equal(new[] { 0, 34 }, road.Descendants("point").Select(p => (int)p.Attribute("x")!).OrderBy(x => x));
