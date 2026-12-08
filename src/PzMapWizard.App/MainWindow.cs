@@ -59,9 +59,14 @@ public sealed class MainWindow : Window
     private readonly Border _successPanel = new() { IsVisible = false };
     private readonly Dictionary<int, Border> _badges = new();
 
-    private readonly TextBox _checkBox = PathBox("Your map's folder in Zomboid\\Workshop");
+    private readonly TextBox _checkBox = PathBox("Your map's folder in Zomboid\\Workshop, or its mod folder");
     private readonly Button _checkButton = new() { Content = "Check my map" };
+    private readonly Button _prepareButton = new() { Content = "Prepare for upload", IsVisible = false };
     private readonly StackPanel _checkResults = new() { Spacing = 4 };
+    private readonly StackPanel _uploadSteps = new() { Spacing = 6 };
+    private readonly Button _openWorkshopButton = new() { Content = "Open the Workshop folder" };
+    private readonly Border _uploadPanel = new() { IsVisible = false };
+    private WorkshopPlan? _plan;
 
     private readonly ComboBox _oldMapBox = new() { PlaceholderText = "Looking for old maps...", HorizontalAlignment = HorizontalAlignment.Stretch };
     private readonly TextBlock _oldMapNote = Status();
@@ -109,6 +114,9 @@ public sealed class MainWindow : Window
         _tileZedButton.Click += (_, _) => Launch(_lastFirstCellMap, ToolLauncher.OpenInTileZed, "TileZed");
         _openExistingButton.Click += async (_, _) => await OpenExistingAsync();
         _checkButton.Click += async (_, _) => await CheckMapAsync();
+        _prepareButton.Click += async (_, _) => await PrepareAsync();
+        _openWorkshopButton.Click += (_, _) => OpenFolder(_plan?.ItemFolder);
+        _checkBox.TextChanged += (_, _) => { _plan = null; _prepareButton.IsVisible = false; _uploadPanel.IsVisible = false; _checkResults.Children.Clear(); SetDone(5, false); };
         _oldMapBox.SelectionChanged += (_, _) => OldMapChosen();
         _convertTitleBox.TextChanged += (_, _) => { if (!_convertIdEdited) _convertIdBox.Text = MapPlacement.IdFromTitle(_convertTitleBox.Text ?? ""); UpdateReverseMapperSteps(); };
         _convertIdBox.KeyDown += (_, _) => _convertIdEdited = true;
@@ -134,6 +142,14 @@ public sealed class MainWindow : Window
         _setupButton.Classes.Add("accent");
         _createButton.Classes.Add("accent");
         _checkButton.Classes.Add("accent");
+        _prepareButton.Classes.Add("accent");
+        _uploadPanel.Child = new StackPanel { Spacing = 10, Children = { _uploadSteps, Buttons(_openWorkshopButton) } };
+        _uploadPanel.Background = SuccessBack;
+        _uploadPanel.BorderBrush = SuccessLine;
+        _uploadPanel.BorderThickness = new Thickness(1);
+        _uploadPanel.CornerRadius = new CornerRadius(8);
+        _uploadPanel.Padding = new Thickness(16);
+        _uploadPanel.Margin = new Thickness(0, 6, 0, 0);
         _worldEdButton.Classes.Add("accent");
         _worldEdButton.IsVisible = _tileZedButton.IsVisible = _openFolderButton.IsVisible = true;
 
@@ -201,11 +217,12 @@ public sealed class MainWindow : Window
                                 _convertProgress,
                                 _convertStatus,
                                 _convertPanel),
-                            Card(5, "Check before publishing",
-                                "After Generate Lots, check your map for common problems before you share it on the Workshop.",
-                                Field("Your map's Workshop folder", Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop"))),
-                                Buttons(_checkButton),
-                                _checkResults),
+                            Card(5, "Prepare for Workshop",
+                                "When your map is finished and Generate Lots has run, the wizard checks it against the game's upload rules, fixes what it can, and puts it in your Zomboid\\Workshop folder. You then upload it from the game's own Workshop menu.",
+                                Field("Your map", Row(_checkBox, BrowseButton(_checkBox, "Choose your map's folder in Zomboid\\Workshop, or its mod folder"))),
+                                Buttons(_checkButton, _prepareButton),
+                                _checkResults,
+                                _uploadPanel),
                         },
                     },
                 },
@@ -744,12 +761,16 @@ public sealed class MainWindow : Window
         catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
-    // ---- Step 5 ----
+    // ---- Step 5: prepare for Workshop ----
 
     private async Task CheckMapAsync()
     {
         var folder = _checkBox.Text?.Trim() ?? "";
         _checkResults.Children.Clear();
+        _uploadPanel.IsVisible = false;
+        _prepareButton.IsVisible = false;
+        _plan = null;
+        SetDone(5, false);
         if (folder.Length == 0)
         {
             _checkResults.Children.Add(Finding(FindingLevel.Problem, "Choose your map's folder first."));
@@ -760,20 +781,16 @@ public sealed class MainWindow : Window
         try
         {
             var game = Game;
-            var findings = await Task.Run(() => MapChecker.Check(Path.GetFullPath(folder), game, CellClashCheck.DefaultModRoots(game)));
-            var problems = findings.Count(f => f.Level == FindingLevel.Problem);
-            var warnings = findings.Count(f => f.Level == FindingLevel.Warning);
-            var summary = new TextBlock
+            var full = Path.GetFullPath(folder);
+            var (plan, mapFindings) = await Task.Run(() =>
             {
-                FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
-                Text = problems > 0 ? $"{problems} thing{(problems == 1 ? "" : "s")} to fix before publishing."
-                    : warnings > 0 ? "Ready to publish, but have a look at the items marked with !"
-                    : "Ready to publish.",
-                Foreground = problems > 0 ? Bad : Good,
-            };
-            _checkResults.Children.Add(summary);
-            foreach (var finding in findings.OrderByDescending(f => f.Level))
-                _checkResults.Children.Add(Finding(finding.Level, finding.Message));
+                var p = WorkshopPrep.Plan(full, WorkshopPrep.DefaultWorkshopFolder());
+                var m = p.ModFolders.Count == 0
+                    ? (IReadOnlyList<MapFinding>)Array.Empty<MapFinding>()
+                    : MapChecker.Check(full, game, CellClashCheck.DefaultModRoots(game), checkPreview: false);
+                return (p, m);
+            });
+            ShowPlan(plan, mapFindings);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -783,6 +800,96 @@ public sealed class MainWindow : Window
         {
             _checkButton.IsEnabled = true;
         }
+    }
+
+    private void ShowPlan(WorkshopPlan plan, IReadOnlyList<MapFinding> mapFindings)
+    {
+        _plan = plan;
+        var findings = mapFindings.Concat(plan.Findings).ToList();
+        var problems = findings.Count(f => f.Level == FindingLevel.Problem);
+        var warnings = findings.Count(f => f.Level == FindingLevel.Warning);
+        var ready = problems == 0 && plan.Fixes.Count == 0;
+
+        _checkResults.Children.Add(new TextBlock
+        {
+            FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap,
+            Text = problems > 0 ? $"{problems} thing{(problems == 1 ? "" : "s")} to fix first."
+                : plan.Fixes.Count > 0 ? "Nearly there. The wizard can do the rest."
+                : warnings > 0 ? "Ready to upload. Have a look at the items marked with !"
+                : "Ready to upload.",
+            Foreground = problems > 0 ? Bad : Good,
+        });
+        foreach (var finding in findings.OrderByDescending(f => f.Level))
+            _checkResults.Children.Add(Finding(finding.Level, finding.Message));
+
+        if (plan.Fixes.Count > 0 && !plan.HasBlockingProblems)
+        {
+            _checkResults.Children.Add(new TextBlock { Text = "Prepare for upload will:", FontWeight = FontWeight.SemiBold, Foreground = Ink, Margin = new Thickness(0, 8, 0, 0) });
+            foreach (var fix in plan.Fixes)
+                _checkResults.Children.Add(new TextBlock { Text = "\u2022  " + Describe(fix, plan), TextWrapping = TextWrapping.Wrap, Foreground = Ink });
+            _prepareButton.IsVisible = true;
+        }
+
+        if (ready)
+            ShowUploadSteps(plan);
+    }
+
+    private static string Describe(WorkshopFix fix, WorkshopPlan plan) => fix switch
+    {
+        WorkshopFix.CopyToWorkshop => File.Exists(Path.Combine(plan.ItemFolder, WorkshopPrep.CopyMarkerName))
+            ? $"Replace the earlier copy in {plan.ItemFolder} with the map as it is now. Your original folder isn't changed."
+            : $"Copy the map to {plan.ItemFolder}, leaving out files only needed for editing. Your original folder isn't changed.",
+        WorkshopFix.MakePreview => $"Make the Workshop picture (preview.png, 256 x 256) from {Path.GetFileName(plan.PreviewSource)}.",
+        WorkshopFix.WriteWorkshopTxt => $"Fill in the upload screen for you: title \"{plan.Title}\" and the Build 42 and Map tags. You can change them there.",
+        _ => fix.ToString(),
+    };
+
+    private async Task PrepareAsync()
+    {
+        var plan = _plan;
+        if (plan is null)
+            return;
+        _prepareButton.IsEnabled = false;
+        _checkButton.IsEnabled = false;
+        try
+        {
+            var item = await Task.Run(() => WorkshopPrep.Apply(plan));
+            _checkBox.Text = item; // clears the old results
+            await CheckMapAsync();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or InvalidDataException)
+        {
+            _checkResults.Children.Add(Finding(FindingLevel.Problem, $"Couldn't prepare the map: {ex.Message}"));
+        }
+        finally
+        {
+            _prepareButton.IsEnabled = true;
+            _checkButton.IsEnabled = true;
+        }
+    }
+
+    private void ShowUploadSteps(WorkshopPlan plan)
+    {
+        _uploadSteps.Children.Clear();
+        _uploadSteps.Children.Add(new TextBlock { Text = "Upload it from the game", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Good });
+        var name = Path.GetFileName(plan.ItemFolder);
+        var published = WorkshopPrep.ReadWorkshopTxt(Path.Combine(plan.ItemFolder, WorkshopPrep.WorkshopTxtName))?.Id is not null;
+        var steps = new List<string>
+        {
+            "Start Project Zomboid and click WORKSHOP on the main menu.",
+            $"Click \"Create and update items\", choose {name} from the list, and click Next.",
+            "Check the title, description and tags, then click Next.",
+        };
+        if (!published)
+            steps.Add("Choose \"This is a new workshop item\".");
+        steps.Add("Click \"Upload to Steam Workshop now!\" When it's done, \"Open Steam Overlay to this item\" shows its Steam page, where you can add more pictures.");
+        for (var i = 0; i < steps.Count; i++)
+            _uploadSteps.Children.Add(Numbered(i + 1, steps[i]));
+        _uploadSteps.Children.Add(Note(published
+            ? "This map is already on the Workshop, so this updates it. Add a change note so subscribers know what's new."
+            : "New items are public straight away. To look it over first, set Visibility to Hidden on the upload screen."));
+        _uploadPanel.IsVisible = true;
+        SetDone(5, true);
     }
 
     private static Control Finding(FindingLevel level, string message)

@@ -21,9 +21,6 @@ public sealed record MapFinding(FindingLevel Level, string Message);
 /// </summary>
 public static partial class MapChecker
 {
-    /// <summary>Steam refuses Workshop preview pictures of 1 MB or more.</summary>
-    public const long MaxPreviewBytes = 1024 * 1024;
-
     /// <summary>The zombie amount bytes at the end of a Build 42 .lotheader: one per 8x8 chunk.</summary>
     public const int ZombieBytesPerCell = 32 * 32;
 
@@ -34,10 +31,12 @@ public static partial class MapChecker
     private static partial Regex CellRelativeSpawn();
 
     /// <summary>
+    /// With <paramref name="checkPreview"/> false the Workshop picture is left
+    /// to <see cref="WorkshopPrep"/>, which can also fix it.
     /// Accepts a Workshop item folder (Workshop/&lt;id&gt;), its Contents/mods/&lt;id&gt; folder,
     /// or a plain mods/&lt;id&gt; folder.
     /// </summary>
-    public static IReadOnlyList<MapFinding> Check(string folder, GameInstall? game, IEnumerable<string> modRoots)
+    public static IReadOnlyList<MapFinding> Check(string folder, GameInstall? game, IEnumerable<string> modRoots, bool checkPreview = true)
     {
         var findings = new List<MapFinding>();
         void Ok(string m) => findings.Add(new MapFinding(FindingLevel.Ok, m));
@@ -78,15 +77,27 @@ public static partial class MapChecker
         foreach (var mod in mods)
             CheckMod(mod, game, roots, Ok, Warn, Problem);
 
-        if (workshopItem is not null)
+        if (workshopItem is not null && checkPreview)
         {
             var preview = Path.Combine(workshopItem, "preview.png");
-            if (!File.Exists(preview))
-                Problem("preview.png is missing next to the Contents folder. Steam needs it to publish.");
-            else if (new FileInfo(preview).Length >= MaxPreviewBytes)
-                Problem("preview.png is 1 MB or larger. Steam won't accept it; save a smaller picture.");
-            else
-                Ok("The Workshop preview picture is fine.");
+            switch (WorkshopPrep.CheckPreview(preview))
+            {
+                case WorkshopPrep.PreviewState.Missing:
+                    Problem("preview.png is missing next to the Contents folder. The game needs it to publish.");
+                    break;
+                case WorkshopPrep.PreviewState.TooBig:
+                    Problem("preview.png is over 1000 KB. The game won't upload it; save a smaller picture.");
+                    break;
+                case WorkshopPrep.PreviewState.WrongSize:
+                    Problem("preview.png must be exactly 256 x 256 pixels, or the game won't upload it.");
+                    break;
+                case WorkshopPrep.PreviewState.Unreadable:
+                    Problem("preview.png isn't a PNG picture the game can read.");
+                    break;
+                default:
+                    Ok("The Workshop preview picture is fine.");
+                    break;
+            }
         }
 
         return findings;

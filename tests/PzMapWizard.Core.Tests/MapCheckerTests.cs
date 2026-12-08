@@ -88,8 +88,8 @@ public class MapCheckerTests
     {
         using var temp = new TempDir();
         MakeMap(temp, 3);
-        File.WriteAllBytes(temp.Combine("Workshop", "MyTown", "preview.png"), new byte[MapChecker.MaxPreviewBytes]);
-        Assert.Contains(Check(temp), f => f.Level == FindingLevel.Problem && f.Message.Contains("1 MB"));
+        File.WriteAllBytes(temp.Combine("Workshop", "MyTown", "preview.png"), new byte[WorkshopPrep.MaxPreviewBytes + 1]);
+        Assert.Contains(Check(temp), f => f.Level == FindingLevel.Problem && f.Message.Contains("1000 KB"));
     }
 
     [Fact]
