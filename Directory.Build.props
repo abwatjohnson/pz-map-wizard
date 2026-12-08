@@ -1,0 +1,12 @@
+<Project>
+  <!--
+    The wizard's version number. Bump it before tagging a release: the release
+    workflow refuses a tag (v1.2.3) that doesn't match it. The window shows it
+    and compares it with the newest release on GitHub.
+  -->
+  <PropertyGroup>
+    <Version>1.0.0</Version>
+    <Product>PZ Map Wizard</Product>
+    <Copyright>PZ Map Wizard contributors. GPL-3.0.</Copyright>
+  </PropertyGroup>
+</Project>

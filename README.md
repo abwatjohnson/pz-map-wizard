@@ -1,155 +1,183 @@
 # PZ Map Wizard
 
-A setup wizard for making Project Zomboid Build 42 maps.
+A free Windows helper for making your own **Project Zomboid Build 42** maps.
 
 It takes you from "I have Project Zomboid installed" to "WorldEd is open on a
-blank Build 42 map that is already wired into a mod the game loads", without
-hand-editing folders or tool settings.
+blank map that the game already loads", without hand-editing folders or tool
+settings. It can also bring an old Build 41 map over to Build 42, and gets your
+finished map ready for the Steam Workshop.
 
-It works alongside the community
+The wizard works alongside the community
 [PZ Mapping Tools](https://github.com/Unjammer/PZ_Mapping_Tools) (WorldEd,
-TileZed and BuildingEd). It does not replace them.
+TileZed and BuildingEd). It doesn't replace them: you still build the map in
+those tools, the wizard just does the fiddly setup around them.
 
-## Status
+![The wizard window](docs/images/guide-window.png)
 
-Early development. Windows first.
+## Download
 
-## The wizard window
+1. Go to the [latest release](https://github.com/abwatjohnson/pz-map-wizard/releases/latest).
+2. Download **PzMapWizard.exe**.
+3. Double-click it. There's nothing to install, and it doesn't need .NET or anything else.
 
-`PzMapWizard.exe` walks through these steps on one screen:
+If Windows shows a blue "Windows protected your PC" box, see
+[below](#windows-says-it-protected-your-pc).
 
-1. **Project Zomboid** - found through Steam; change it only if you have more than one copy.
-2. **Mapping tools** - pick the PZ Mapping Tools folder and a tiles folder, then
-   click *Set up the tools*. It copies the game's tile pictures (a few minutes the
-   first time) and points WorldEd, TileZed and BuildingEd at them.
-3. **New map** - type a name, pick a free spot (or click *Find a free spot*) and a
-   size, then click *Create my map*. It shows the next steps, with buttons to open
-   the new map in WorldEd or its first cell in TileZed. *Open an existing map in
-   WorldEd...* opens any .pzw project.
-4. **Convert a Build 41 map** - pick an old map from your subscribed or installed
-   mods. [PZ Reverse Mapper](https://github.com/Unjammer/PZReverseMapper) (free,
-   by Alree / Unjammer) reads the old map: the wizard shows exactly what to enter
-   in Reverse Mapper Studio, or runs Reverse Mapper's command-line version if you
-   have it. *Finish conversion* then turns the result into a Build 42 WorldEd
-   project and mod (see `pzmw convert` below for what it changes).
-5. **Check before publishing** - after Generate Lots, *Check my map* looks for
-   missing files, zombie amounts the game ignores, spawn points outside the map,
-   cells shared with other maps, and a Workshop preview that's too big.
+### What you need
 
-Downloads: every merge into `main` publishes `PzMapWizard.exe` and `pzmw.exe` to
-the [latest release](../../releases/tag/latest).
+- Windows 10 or 11, 64-bit.
+- Project Zomboid **Build 42** from Steam.
+- The [PZ Mapping Tools](https://github.com/Unjammer/PZ_Mapping_Tools),
+  unzipped anywhere (for example `C:\PZ Mapping\PZ_Mapping_Tools`).
+- To convert a Build 41 map only:
+  [PZ Reverse Mapper](https://github.com/Unjammer/PZReverseMapper), unzipped anywhere.
 
-The folders you pick are remembered in `%APPDATA%\PzMapWizard\settings.json`.
+## How to use it
 
-## Command line
+The window is one page of steps, top to bottom. Each step gets a green tick when
+it's done. You only need steps 1 to 3 to start a new map.
 
-```
-pzmw detect
-```
+### 1. Project Zomboid
 
-Finds Steam, reads its library list, and reports every Project Zomboid install
-and whether it is Build 42.
+![Step 1](docs/images/guide-1-game.png)
 
-```
-pzmw configure --tools <PZ Mapping Tools folder> --tiles <Tiles folder> [--game <folder>] [--config <folder>]
-```
+The wizard finds the game through Steam. Only change this if you have more than
+one copy installed.
 
-Writes `settings/PZTools.ini` in the PZ Mapping Tools folder, so PZWorldEd,
-TileZed and BuildingEd all start with the right Tiles, config and game folders.
-Other settings in the file are kept.
+### 2. Mapping tools
 
-```
-pzmw unpack-tiles --tiles <Tiles folder> [--game <folder>] [--force]
-```
+![Step 2](docs/images/guide-2-tools.png)
 
-Rebuilds the tile sheets the mapping tools need straight from the game's own
-texture packs (`Tiles2x`, `Overlays2x`, jumbo trees and ramps) into
-`<Tiles folder>/2x/<pack name>/`, the layout PZ Mapping Tools' `Tilesets.txt`
-expects. On a Build 42 install this writes about 530 sheets (roughly 350 MB)
-in under a minute. It is skipped when the folder was already built from the
-same game files, so it only needs to run again after a game update.
+Pick the PZ Mapping Tools folder (the one with `PZWorldEd.exe` in it) and an
+empty folder for tile pictures, then click **Set up the tools**. The wizard copies
+the game's tile pictures out for the tools to use (a few minutes, and about
+350 MB, the first time) and points WorldEd, TileZed and BuildingEd at them.
 
-```
-pzmw new-map --id MyTown --title "My Town" --at 100,100 [--size 2,2]
-```
+Run this again after a big game update, so the tools see any new tiles.
 
-Creates a PZWorldEd project for a new Build 42 map (in
-`Documents/PZ Map Projects/<id>` unless `--project` is given) and the mod
-folder the game loads it from (in `Zomboid/Workshop/<id>`), already wired
-together: Generate Lots writes straight into the mod's map folder. `--at` is
-the world cell of the map's top-left corner (cells are 256 squares wide; the
-vanilla map covers roughly cells 0-77 across and 0-62 down). It stops if those
-cells are already used by the vanilla map or another map mod on this computer.
-A `NEXT-STEPS.txt` file in the project explains what to do next.
+### 3. New map
 
-The mod uses the Build 42 layout: `42/mod.info`, and the map under
-`common/media/maps/<id>/` with `map.info`, `spawnpoints.lua` (absolute
-positions, since the game still treats `worldX`/`worldY` as old 300-square
-cells), `objects.lua` and placeholder pictures.
+![Step 3](docs/images/guide-3-new-map.png)
 
-```
-pzmw old-maps
-pzmw convert --map <old map folder> --project <folder> --tiles <Tiles folder> [--reverse-mapper <folder>] [--tools <folder>]
-```
+Type a name for your map, pick where it sits in the game world (or click
+**Find a free spot**) and how big it is, then click **Create my map**.
 
-`old-maps` lists the Build 41 maps in your subscribed and installed mods.
-`convert` turns one into a Build 42 map. First run PZ Reverse Mapper on the old
-map folder with the output grid set to *Native TMX 256 x 256* and its output in
-`--project` (or give `--reverse-mapper`, a folder with `PZReverseMapper.Cli.exe`,
-and the wizard runs it). Then the wizard:
+Maps are made of cells, 256 by 256 squares each. Your map sits beside the main
+map, so it mustn't overlap it or any other map mod you have installed; the wizard
+checks that for you.
 
-- compares every 8 x 8 chunk with the game's own Build 42 map and keeps only the
-  chunks the old map really changed (plus any changed chunk touching one), using
-  PZ Mapping Tools' Partial Chunks (`<cell>.tmx.pzchunks`). Old maps replaced
-  whole 300-square cells, so this stops their copy of the Build 41 town from
-  being pasted over the Build 42 one. Grass of any shade, wild trees and bushes
-  don't count as changes, because Build 42 repainted the countryside;
-- takes out tile sets Build 42 no longer has, and writes blank pictures into the
-  Tiles folder (`2x/pzmw-blank`) for the ones the game still uses but draws
-  itself (old trees, ground cover, `jumbo_tree_01`), so WorldEd can export them;
-- marks the project as native-256 and points Generate Lots at a new mod in
-  `Zomboid/Workshop/<id>`, with `lots=Muldraugh, KY` so the game's map shows
-  around it;
-- rescales zombie amounts from Build 41's 0-255 to Build 42's (divided by 10)
-  and turns spawn points into absolute positions.
+When it's done, the green box lists what to do next, with buttons to open the
+map in WorldEd or paint its first cell in TileZed. To try your map in the game,
+run **File > Generate Lots** in WorldEd, then start Project Zomboid, turn on your
+map's mod, and pick it when you start a new game.
 
-Maps that bring their own tile pictures can't be converted yet. A converted map
-is still its author's work: keep it to yourself unless they agree to it being shared.
+**Open an existing map in WorldEd...** opens any map project you made earlier.
 
-PZ Reverse Mapper's licence allows personal use only, so the wizard never ships
-or copies it.
+### 4. Convert a Build 41 map (optional)
 
-A typical first-time setup:
+![Step 4](docs/images/guide-4-convert.png)
 
-```
-pzmw unpack-tiles --tiles "C:\PZMapping\Tiles"
-pzmw configure --tools "C:\PZMapping\PZTools" --tiles "C:\PZMapping\Tiles"
-pzmw new-map --id MyTown --title "My Town" --at 100,100
-```
+Pick an old map from the mods you're subscribed to or have installed, and give
+the Build 42 version a name. The free PZ Reverse Mapper reads the old map: the
+wizard shows exactly what to type into it, with **Copy** buttons. When Reverse
+Mapper says *Export finished*, come back and click **Finish conversion**.
 
-## Building
+The wizard keeps only the parts the old map actually changed, so the game's own
+Build 42 world shows around it instead of an old Build 41 copy. It also updates
+zombie amounts and spawn points to Build 42's rules.
 
-Needs the .NET 8 SDK.
+A converted map is still its author's work. Keep it to yourself unless they
+agree to it being shared.
 
-```
-dotnet build
-dotnet test
-dotnet run --project src/PzMapWizard.Cli -- detect
-dotnet run --project src/PzMapWizard.App
-```
+### 5. Prepare for Workshop
 
-Screenshots of the window in a few states, for design reviews (no screen needed):
+![Step 5](docs/images/guide-5-workshop.png)
 
-```
-dotnet run --project tools/Screenshots -- screenshots
-```
+When your map is finished and Generate Lots has run, choose it and click
+**Check my map**. The wizard looks for missing files, zombie amounts the game
+ignores, spawn points outside the map, cells shared with other maps, and
+Workshop picture problems. **Prepare for upload** fixes what it can and puts the
+map in your `Zomboid\Workshop` folder. You then upload it from the game's own
+**Workshop** menu, following the steps the wizard shows.
 
-Single-file Windows builds:
+## Known limits
 
-```
-dotnet publish src/PzMapWizard.App -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -p:DebugType=none -o publish
-```
+- **Windows only.** The PZ Mapping Tools are Windows-only too.
+- **Build 42 only.** New maps are made for Build 42. Build 41 maps can be
+  converted, but the wizard doesn't make maps for Build 41.
+- **Maps with their own tile pictures can't be converted yet.** If an old map
+  brings custom tile packs, step 4 can't convert it.
+- **The wizard doesn't build the map for you.** It sets everything up; the
+  buildings, roads and scenery are made in WorldEd, TileZed and BuildingEd.
+- **PZ Reverse Mapper is a separate download.** Its licence allows personal use
+  only, so the wizard never includes or copies it.
 
-## License
+## Windows says it protected your PC
 
-GPL-3.0. See [LICENSE](LICENSE).
+The first time you run the wizard, Windows may show a blue box saying
+*"Windows protected your PC"* or *"unknown publisher"*. This happens because the
+wizard isn't signed with a paid code-signing certificate, which costs a few hundred
+pounds a year. It doesn't mean anything is wrong with the file.
+
+To run it anyway, click **More info**, then **Run anyway**. Windows remembers
+that choice for this copy.
+
+Some antivirus programs are also wary of new, unsigned programs, especially
+single-file ones like this. If yours blocks it:
+
+- Check you downloaded it from this project's
+  [releases page](https://github.com/abwatjohnson/pz-map-wizard/releases), not a re-upload.
+- The full source code is here, and every release is built by GitHub from that
+  source (see the *Windows build* workflow), so you can see exactly what's in it,
+  or [build it yourself](docs/building.md).
+- You can report it to your antivirus as a false positive, and please
+  [open an issue](https://github.com/abwatjohnson/pz-map-wizard/issues) so others know.
+
+## Updates
+
+![The new version message](docs/images/guide-update.png)
+
+When the wizard starts, it asks GitHub whether a newer version is out, and if so
+shows a message with a **Download** button. That's one anonymous request for the
+public release list: nothing about you, your computer or your maps is sent.
+**Skip this version** stops it reminding you about that version.
+
+To turn the check off completely, close the wizard, open
+`%APPDATA%\PzMapWizard\settings.json` in Notepad and change
+`"CheckForUpdates": true` to `"CheckForUpdates": false`.
+
+## Your files and settings
+
+The wizard remembers the folders you picked in
+`%APPDATA%\PzMapWizard\settings.json`. Your map projects go in
+`Documents\PZ Map Projects` (unless you pick another folder), and the mods the
+game loads go in `Zomboid\Workshop`.
+
+To remove the wizard, delete `PzMapWizard.exe` and the
+`%APPDATA%\PzMapWizard` folder. Your maps are left alone.
+
+## Help and feedback
+
+Found a bug, or something confusing? Please
+[open an issue](https://github.com/abwatjohnson/pz-map-wizard/issues) and say
+which step you were on and what the wizard showed.
+
+## More
+
+- [Command line (`pzmw`)](docs/command-line.md): the same jobs as commands, for
+  scripting or for people who prefer typing.
+- [Building from source and making releases](docs/building.md).
+
+## Credits
+
+- [PZ Mapping Tools](https://github.com/Unjammer/PZ_Mapping_Tools) by Alree / Unjammer,
+  based on The Indie Stone's original tools.
+- [PZ Reverse Mapper](https://github.com/Unjammer/PZReverseMapper) by Alree / Unjammer.
+
+PZ Map Wizard is a fan project. It isn't made or endorsed by The Indie Stone.
+Project Zomboid is a trademark of The Indie Stone.
+
+## Licence
+
+GPL-3.0. See [LICENSE](LICENSE). You can use, share and change the wizard
+freely; if you share a changed version, you share its source under the same licence.
