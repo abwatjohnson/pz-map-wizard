@@ -252,7 +252,7 @@ public class ConversionTests
         temp.File($"{root}/12345/mods/{name}/media/maps/{name}/spawnpoints.lua",
             "function SpawnPoints()\nreturn {\n unemployed = {\n { worldX = 43, worldY = 3, posX = 150, posY = 150, posZ = 0 }\n }\n}\nend\n");
         temp.File($"{root}/12345/mods/{name}/media/maps/{name}/objects.lua", "objects = {\n}\n");
-        temp.File($"{root}/12345/mods/{name}/media/maps/{name}/worldmap.xml", "<world version=\"1.0\">\n <cell x=\"43\" y=\"3\"/>\n</world>\n");
+        temp.File($"{root}/12345/mods/{name}/media/maps/{name}/worldmap.xml", "<world version=\"1.0\">\n <cell x=\"43\" y=\"3\"><feature><geometry type=\"Point\"><coordinates><point x=\"150\" y=\"150\"/></coordinates></geometry></feature></cell>\n</world>\n");
         if (ownTiles)
             temp.Bytes($"{root}/12345/mods/{name}/media/texturepacks/{name}.pack", new byte[4]);
         if (build42)
@@ -397,7 +397,10 @@ public class ConversionTests
         Assert.Contains("posX = 13050, posY = 1050", File.ReadAllText(Path.Combine(mapFolder, "spawnpoints.lua")));
         Assert.Contains("by Someone", File.ReadAllText(Path.Combine(result.ModFolder, "42", "mod.info")));
         Assert.True(File.Exists(Path.Combine(result.ModFolder, "42", "poster.png")));
-        Assert.Contains("<cell x=\"43\" y=\"3\"/>", File.ReadAllText(Path.Combine(mapFolder, "worldmap.xml")));
+        var worldMap = File.ReadAllText(Path.Combine(mapFolder, "worldmap.xml"));
+        Assert.Contains("<cell x=\"50\" y=\"4\">", worldMap); // 43*300+150 = 13050 = 50*256+250
+        Assert.Contains("<point x=\"250\" y=\"26\" />", worldMap);
+        Assert.True(File.Exists(Path.Combine(mapFolder, "worldmap.xml.bin")));
         Assert.False(File.Exists(Path.Combine(mapFolder, "worldmap-forest.xml")));
         Assert.True(File.Exists(temp.Combine("Workshop", "Riverboat_B42", "preview.png")));
 
@@ -430,5 +433,88 @@ public class ConversionTests
         // Someone else's mod folder is never replaced.
         Directory.CreateDirectory(temp.Combine("Workshop", "Taken", "Contents", "mods", "Taken"));
         Assert.Contains(Build41Converter.Validate(options with { Id = "Taken" }), p => p.Contains("Choose another folder name"));
+    }
+
+    // ---- Mini map ----
+
+    [Fact]
+    public void RedrawsTheMiniMapInBuild42Cells()
+    {
+        using var temp = new TempDir();
+        // A square from 250,250 to 350,350 in cell 0,0 crosses the 256 line both ways,
+        // with a hole, plus a road across the same line.
+        var old = temp.File("old.xml", """
+            <world version="1.0">
+             <cell x="0" y="0">
+              <feature>
+               <geometry type="Polygon">
+                <coordinates><point x="200" y="200"/><point x="300" y="200"/><point x="300" y="300"/><point x="200" y="300"/></coordinates>
+                <coordinates><point x="210" y="210"/><point x="220" y="210"/><point x="220" y="220"/><point x="210" y="220"/></coordinates>
+               </geometry>
+               <properties><property name="natural" value="forest"/></properties>
+              </feature>
+              <feature>
+               <geometry type="LineString"><coordinates><point x="100" y="10"/><point x="290" y="10"/></coordinates></geometry>
+               <properties><property name="highway" value="primary"/></properties>
+              </feature>
+             </cell>
+            </world>
+            """);
+        var target = temp.Combine("new", "worldmap.xml");
+
+        Assert.Equal(6, OldWorldMap.Convert(old, target));
+
+        var doc = System.Xml.Linq.XDocument.Load(target);
+        var cells = doc.Root!.Elements("cell").ToDictionary(
+            c => ((int)c.Attribute("x")!, (int)c.Attribute("y")!), c => c.Elements("feature").ToList());
+        Assert.Equal(new[] { (0, 0), (1, 0), (0, 1), (1, 1) }, cells.Keys.OrderBy(k => k.Item2).ThenBy(k => k.Item1));
+
+        var first = cells[(0, 0)].Single(f => (string)f.Element("geometry")!.Attribute("type")! == "Polygon");
+        Assert.Equal(2, first.Element("geometry")!.Elements("coordinates").Count()); // hole kept
+        Assert.Equal("forest", (string)first.Descendants("property").Single().Attribute("value")!);
+        var corner = cells[(1, 1)].Single().Descendants("point")
+            .Select(p => ((int)p.Attribute("x")!, (int)p.Attribute("y")!)).ToHashSet();
+        Assert.Equal(new HashSet<(int, int)> { (0, 0), (44, 0), (44, 44), (0, 44) }, corner);
+
+        // The .bin copy, read the way the game reads it (WorldMapBinary, version 2).
+        using (var r = new BinaryReader(File.OpenRead(target + ".bin")))
+        {
+            Assert.Equal("IGMB"u8.ToArray(), r.ReadBytes(4));
+            Assert.Equal(2, r.ReadInt32());
+            Assert.Equal(256, r.ReadInt32());
+            var (width, height) = (r.ReadInt32(), r.ReadInt32());
+            Assert.Equal((2, 2), (width, height));
+            var strings = Enumerable.Range(0, r.ReadInt32())
+                .Select(_ => System.Text.Encoding.UTF8.GetString(r.ReadBytes(r.ReadInt16()))).ToList();
+            var shapes = new List<(int X, int Y, string Type, int Points, string Props)>();
+            for (var i = 0; i < width * height; i++)
+            {
+                var x = r.ReadInt32();
+                if (x == -1) continue;
+                var y = r.ReadInt32();
+                var count = r.ReadInt32();
+                for (var f = 0; f < count; f++)
+                {
+                    var type = strings[r.ReadInt16()];
+                    var points = 0;
+                    for (int ring = 0, rings = r.ReadByte(); ring < rings; ring++)
+                    {
+                        int n = r.ReadInt16();
+                        points += n;
+                        r.ReadBytes(n * 4);
+                    }
+                    var props = string.Join(",", Enumerable.Range(0, r.ReadByte())
+                        .Select(_ => strings[r.ReadInt16()] + "=" + strings[r.ReadInt16()]));
+                    shapes.Add((x, y, type, points, props));
+                }
+            }
+            Assert.Equal(r.BaseStream.Length, r.BaseStream.Position);
+            Assert.Equal(6, shapes.Count);
+            Assert.Contains((1, 1, "Polygon", 4, "natural=forest"), shapes);
+            Assert.Contains((1, 0, "LineString", 2, "highway=primary"), shapes);
+        }
+
+        var road = cells[(1, 0)].Single(f => (string)f.Element("geometry")!.Attribute("type")! == "LineString");
+        Assert.Equal(new[] { 0, 34 }, road.Descendants("point").Select(p => (int)p.Attribute("x")!).OrderBy(x => x));
     }
 }

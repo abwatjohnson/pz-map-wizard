@@ -221,7 +221,7 @@ public static partial class Build41Converter
         Write(Path.Combine(mapFolder, "spawnpoints.lua"), OldSpawnPoints.ToLua(spawns));
         var oldObjects = Path.Combine(o.Map.MapFolder, "objects.lua");
         Write(Path.Combine(mapFolder, "objects.lua"), File.Exists(oldObjects) ? File.ReadAllText(oldObjects) : "objects = {\n}\n");
-        CopyWorldMap(o.Map, mapFolder);
+        ConvertWorldMap(o.Map, mapFolder);
         CopyPicture(o.Map, "poster.png", Path.Combine(version, "poster.png"), 512, o.Title);
         CopyPicture(o.Map, "thumb.png", Path.Combine(mapFolder, "thumb.png"), 256, o.Title);
         CopyPicture(o.Map, "preview.png", Path.Combine(WorkshopItemPath(o), "preview.png"), 256, o.Title);
@@ -233,22 +233,20 @@ public static partial class Build41Converter
     }
 
     /// <summary>
-    /// Files the game draws the mini map and world map from. Build 42 still describes the map in
-    /// 300-square cells, so the old map's files are already in the right place and copy as they are.
+    /// The mini map and world map data. Build 42 needs it in 256-square cells and can't read
+    /// Build 41's .bin copies, so each XML file is redrawn with a new .bin beside it.
     /// </summary>
-    internal static readonly string[] WorldMapFiles =
-        ["worldmap.xml", "worldmap.xml.bin", "worldmap-forest.xml", "worldmap-forest.xml.bin"];
-
-    static void CopyWorldMap(OldMap map, string mapFolder)
+    static void ConvertWorldMap(OldMap map, string mapFolder)
     {
-        foreach (var name in WorldMapFiles)
+        foreach (var name in OldWorldMap.XmlFiles)
         {
             var source = Path.Combine(map.MapFolder, name);
             var target = Path.Combine(mapFolder, name);
-            if (File.Exists(source))
-                File.Copy(source, target, overwrite: true);
-            else if (File.Exists(target))
-                File.Delete(target);
+            if (File.Exists(source) && OldWorldMap.Convert(source, target) > 0)
+                continue;
+            foreach (var stale in new[] { target, target + ".bin" })
+                if (File.Exists(stale))
+                    File.Delete(stale);
         }
     }
 
