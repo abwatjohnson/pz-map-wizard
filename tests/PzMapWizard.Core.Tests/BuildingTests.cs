@@ -23,7 +23,14 @@ public class BuildingTests
     };
 
     private static IEnumerable<FurnitureObject> FloorStanding =>
-        Ground.Objects.OfType<FurnitureObject>().Where(f => f.Furniture != StarterHouse.KitchenSink);
+        Ground.Objects.OfType<FurnitureObject>().Where(f => f.Furniture.TakesFloorSpace);
+
+    /// <summary>Pieces that sit out in the room rather than against a wall.</summary>
+    private static readonly Furniture[] FreeStanding =
+    {
+        StarterHouse.Table, StarterHouse.Chair, StarterHouse.CoffeeTable, StarterHouse.SideTable,
+        StarterHouse.Sofa, StarterHouse.Armchair, StarterHouse.Rug, StarterHouse.Lamp,
+    };
 
     [Fact]
     public void WritesABuildingEdFileItCanRead()
@@ -80,17 +87,31 @@ public class BuildingTests
     }
 
     [Fact]
-    public void KitchenSinkSitsOnACounter()
+    public void PiecesThatSitOnTopHaveSomethingUnderThem()
     {
-        var sink = Ground.Objects.OfType<FurnitureObject>().Single(f => f.Furniture == StarterHouse.KitchenSink);
-        Assert.Contains(Ground.Objects.OfType<FurnitureObject>(),
-            f => f.Furniture == StarterHouse.Counter && f.X == sink.X && f.Y == sink.Y && f.Orient == sink.Orient);
+        var all = Ground.Objects.OfType<FurnitureObject>().ToList();
+        foreach (var top in all.Where(f => f.Furniture.OnTop))
+            Assert.Contains(all, f => f.Furniture.TakesFloorSpace && f.X == top.X && f.Y == top.Y);
+    }
+
+    [Fact]
+    public void LivingRoomIsFurnishedAroundTheTv()
+    {
+        var all = Ground.Objects.OfType<FurnitureObject>().ToList();
+        var tv = all.Single(f => f.Furniture == StarterHouse.Television);
+        Assert.Contains(all, f => f.Furniture == StarterHouse.TvStand && f.X == tv.X && f.Y == tv.Y);
+        // The sofa faces the TV: TV on the west wall, sofa backing east, at the same height.
+        var sofa = all.Single(f => f.Furniture == StarterHouse.Sofa);
+        Assert.Equal(Orient.E, sofa.Orient);
+        Assert.Contains(tv.Y, sofa.Furniture.Footprint(sofa.X, sofa.Y, sofa.Orient).Select(p => p.Y));
+        Assert.Contains(all, f => f.Furniture == StarterHouse.CoffeeTable && f.X > tv.X && f.X < sofa.X);
+        Assert.Equal(2, all.Count(f => f.Furniture == StarterHouse.Bookcase));
     }
 
     [Fact]
     public void FurnitureBacksOntoTheWallItIsMadeFor()
     {
-        foreach (var f in Ground.Objects.OfType<FurnitureObject>().Where(f => f.Furniture != StarterHouse.Table && f.Furniture != StarterHouse.Chair))
+        foreach (var f in Ground.Objects.OfType<FurnitureObject>().Where(f => !FreeStanding.Contains(f.Furniture)))
         {
             var squares = f.Furniture.Footprint(f.X, f.Y, f.Orient).ToList();
             var sides = f.Orient switch

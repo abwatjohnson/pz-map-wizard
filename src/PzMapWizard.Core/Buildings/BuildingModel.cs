@@ -43,8 +43,14 @@ public sealed class Furniture
     /// <summary>Counters come with corner pieces.</summary>
     public bool Corners { get; init; }
 
-    /// <summary>BuildingEd layer when it isn't the normal furniture layer, such as "WallFurniture".</summary>
+    /// <summary>BuildingEd layer when it isn't the normal furniture layer, such as "WallFurniture" or "FloorFurniture" (rugs).</summary>
     public string? Layer { get; init; }
+
+    /// <summary>Stands on top of another piece (a TV on its stand, a sink in a counter), not on the floor.</summary>
+    public bool OnTop { get; init; }
+
+    /// <summary>Takes floor space: not a rug, not hung on a wall and not standing on another piece.</summary>
+    public bool TakesFloorSpace => Layer is null && !OnTop;
 
     /// <summary>The squares the piece covers when placed at (x, y), as BuildingEd lays it out.</summary>
     public IEnumerable<(int X, int Y)> Footprint(int x, int y, Orient orient) =>

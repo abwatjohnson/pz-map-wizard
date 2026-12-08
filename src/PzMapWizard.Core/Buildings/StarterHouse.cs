@@ -149,7 +149,13 @@ public static class StarterHouse
 
     public static readonly Furniture KitchenSink = new("kitchen sink",
         One(Orient.W, "fixtures_sinks_01_001"), One(Orient.N, "fixtures_sinks_01_002"),
-        One(Orient.E, "fixtures_sinks_01_003"), One(Orient.S, "fixtures_sinks_01_000"));
+        One(Orient.E, "fixtures_sinks_01_003"), One(Orient.S, "fixtures_sinks_01_000"))
+    { OnTop = true };
+
+    public static readonly Furniture MedicineCabinet = new("medicine cabinet",
+        One(Orient.W, "fixtures_bathroom_01_029"), One(Orient.N, "fixtures_bathroom_01_028"),
+        One(Orient.E, "fixtures_bathroom_01_038"), One(Orient.S, "fixtures_bathroom_01_037"))
+    { Layer = "WallFurniture" };
 
     public static readonly Furniture Counter = new("counter",
         One(Orient.W, "fixtures_counters_01_003"), One(Orient.N, "fixtures_counters_01_005"),
@@ -178,7 +184,42 @@ public static class StarterHouse
 
     public static readonly Furniture Television = new("television",
         One(Orient.W, "appliances_television_01_000"), One(Orient.N, "appliances_television_01_001"),
-        One(Orient.E, "appliances_television_01_002"), One(Orient.S, "appliances_television_01_003"));
+        One(Orient.E, "appliances_television_01_002"), One(Orient.S, "appliances_television_01_003"))
+    { OnTop = true };
+
+    public static readonly Furniture TvStand = new("TV stand",
+        One(Orient.W, "furniture_tables_low_01_021"), One(Orient.N, "furniture_tables_low_01_020"));
+
+    public static readonly Furniture CoffeeTable = new("coffee table",
+        (Orient.W, new[] { (0, 0, "furniture_tables_low_01_001"), (0, 1, "furniture_tables_low_01_000") }),
+        (Orient.N, new[] { (0, 0, "furniture_tables_low_01_014"), (1, 0, "furniture_tables_low_01_015") }));
+
+    public static readonly Furniture SideTable = new("side table",
+        One(Orient.W, "furniture_tables_low_01_016"), One(Orient.N, "furniture_tables_low_01_017"));
+
+    public static readonly Furniture Lamp = new("lamp",
+        One(Orient.W, "lighting_indoor_01_013"), One(Orient.N, "lighting_indoor_01_037"),
+        One(Orient.E, "lighting_indoor_01_045"), One(Orient.S, "lighting_indoor_01_053"))
+    { OnTop = true };
+
+    public static readonly Furniture Bookcase = new("bookcase",
+        One(Orient.W, "furniture_shelving_01_041"), One(Orient.N, "furniture_shelving_01_040"),
+        One(Orient.E, "furniture_shelving_01_042"), One(Orient.S, "furniture_shelving_01_043"));
+
+    public static readonly Furniture Rug = new("rug",
+        (Orient.W, new[]
+        {
+            (0, 0, "floors_rugs_01_022"), (0, 1, "floors_rugs_01_018"), (0, 2, "floors_rugs_01_016"),
+            (1, 0, "floors_rugs_01_021"), (1, 1, "floors_rugs_01_100"), (1, 2, "floors_rugs_01_020"),
+            (2, 0, "floors_rugs_01_023"), (2, 1, "floors_rugs_01_019"), (2, 2, "floors_rugs_01_017"),
+        }),
+        (Orient.N, new[]
+        {
+            (0, 0, "floors_rugs_01_014"), (0, 1, "floors_rugs_01_010"), (0, 2, "floors_rugs_01_008"),
+            (1, 0, "floors_rugs_01_013"), (1, 1, "floors_rugs_01_084"), (1, 2, "floors_rugs_01_012"),
+            (2, 0, "floors_rugs_01_015"), (2, 1, "floors_rugs_01_011"), (2, 2, "floors_rugs_01_009"),
+        }))
+    { Layer = "FloorFurniture" };
 
     public static readonly Furniture Table = new("table", One(Orient.W, "furniture_tables_high_01_015"));
 
@@ -242,7 +283,7 @@ public static class StarterHouse
         AddWindow(12, 2, 'W');  // spare bedroom
         AddWindow(1, 9, 'N');   // living room
         AddWindow(5, 9, 'N');   // living room
-        AddWindow(0, 6, 'W');   // living room
+        AddWindow(0, 8, 'W');   // living room
         AddWindow(12, 7, 'W');  // kitchen, over the sink
         AddWindow(9, 9, 'N');   // kitchen
 
@@ -251,19 +292,30 @@ public static class StarterHouse
         Put(Wardrobe, 0, 2, Orient.W);
         Put(Drawers, 4, 0, Orient.E);
 
-        // Bathroom: toilet and sink on the north wall, bath along the west wall.
-        Put(Toilet, 5, 0, Orient.N);
+        // Bathroom: bath tucked into the north-west corner, then toilet and
+        // sink along the north wall with a medicine cabinet above the sink.
+        Put(Bath, 5, 0, Orient.N);
+        Put(Toilet, 6, 0, Orient.N);
         Put(PedestalSink, 7, 0, Orient.N);
-        Put(Bath, 5, 2, Orient.W);
+        Put(MedicineCabinet, 7, 0, Orient.N);
 
         // Spare bedroom.
         Put(SingleBed, 11, 0, Orient.N);
         Put(Drawers, 8, 0, Orient.W);
 
-        // Living room: sofa on the south wall facing the TV on the north wall, armchair by the west window.
-        Put(Sofa, 4, 8, Orient.S);
-        Put(Television, 4, 4, Orient.N);
-        Put(Armchair, 0, 7, Orient.W);
+        // Living room: TV on a stand against the west wall; sofa, armchair and
+        // coffee table grouped round it on a rug; side table with a lamp;
+        // bookcases on the north wall.
+        Put(TvStand, 0, 6, Orient.W);
+        Put(Television, 0, 6, Orient.W);
+        Put(Rug, 1, 5, Orient.W);
+        Put(CoffeeTable, 2, 6, Orient.W);
+        Put(Sofa, 3, 6, Orient.E);
+        Put(Armchair, 2, 5, Orient.N);
+        Put(SideTable, 3, 5, Orient.W);
+        Put(Lamp, 3, 5, Orient.W);
+        Put(Bookcase, 4, 4, Orient.N);
+        Put(Bookcase, 5, 4, Orient.N);
 
         // Kitchen: fridge, counters and oven along the south wall, sink under the east window.
         Put(Fridge, 7, 8, Orient.S);
