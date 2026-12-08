@@ -89,3 +89,31 @@ typeof(MainWindow).GetMethod("ShowConversion", System.Reflection.BindingFlags.No
 var panel = (Border)typeof(MainWindow).GetField("_convertPanel", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(window)!;
 panel.IsVisible = true;
 Save(window, "4-converted.png");
+
+// Step 5: Riverbend after Generate Lots (stand-in files), checked, then prepared.
+var riverbend = Path.Combine(home, "Zomboid", "Workshop", "Riverbend", "Contents", "mods", "Riverbend", "common", "media", "maps", "Riverbend");
+var cell = File.ReadAllText(Path.Combine(riverbend, "spawnpoints.lua"));
+var pos = System.Text.RegularExpressions.Regex.Match(cell, @"posX = (\d+), posY = (\d+)");
+var (cx, cy) = (int.Parse(pos.Groups[1].Value) / 256, int.Parse(pos.Groups[2].Value) / 256);
+var header = new byte[100 + 1024];
+Array.Fill(header, (byte)3, 100, 1024);
+File.WriteAllBytes(Path.Combine(riverbend, $"{cx}_{cy}.lotheader"), header);
+File.WriteAllBytes(Path.Combine(riverbend, $"world_{cx}_{cy}.lotpack"), new byte[8]);
+File.WriteAllBytes(Path.Combine(riverbend, $"chunkdata_{cx}_{cy}.bin"), new byte[8]);
+
+void Click(string text)
+{
+    var button = window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == text);
+    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+    for (var i = 0; i < 40; i++)
+    {
+        Thread.Sleep(100);
+        Dispatcher.UIThread.RunJobs();
+    }
+}
+
+window.Height = 3300;
+Click("Check my map");
+Save(window, "5-workshop-checked.png");
+Click("Prepare for upload");
+Save(window, "6-workshop-ready.png");

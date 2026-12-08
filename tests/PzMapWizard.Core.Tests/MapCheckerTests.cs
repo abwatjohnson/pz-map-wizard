@@ -1,3 +1,4 @@
+using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Projects;
 
 namespace PzMapWizard.Core.Tests;
@@ -88,8 +89,8 @@ public class MapCheckerTests
     {
         using var temp = new TempDir();
         MakeMap(temp, 3);
-        File.WriteAllBytes(temp.Combine("Workshop", "MyTown", "preview.png"), new byte[MapChecker.MaxPreviewBytes]);
-        Assert.Contains(Check(temp), f => f.Level == FindingLevel.Problem && f.Message.Contains("1 MB"));
+        File.WriteAllBytes(temp.Combine("Workshop", "MyTown", "preview.png"), new byte[WorkshopPrep.MaxPreviewBytes + 1]);
+        Assert.Contains(Check(temp), f => f.Level == FindingLevel.Problem && f.Message.Contains("1000 KB"));
     }
 
     [Fact]
@@ -98,5 +99,36 @@ public class MapCheckerTests
         using var temp = new TempDir();
         temp.File("random/readme.txt");
         Assert.Contains(Check(temp, temp.Combine("random")), f => f.Level == FindingLevel.Problem);
+    }
+
+    [Fact]
+    public void ConvertedMapMayShareCellsWithTheGameAndItsOriginal()
+    {
+        using var temp = new TempDir();
+        var game = GameInstall.TryOpen(GameTests.MakeGame(temp, "ProjectZomboid", GameTests.PzpkHeader(1)))!;
+        temp.File("ProjectZomboid/media/maps/Muldraugh, KY/100_100.lotheader");
+        var original = temp.Combine("subscribed", "123", "mods", "LT", "media", "maps", "li_township");
+        temp.File("subscribed/123/mods/LT/mod.info", "name=LT\nid=LT\n");
+        temp.File("subscribed/123/mods/LT/media/maps/li_township/100_100.lotheader");
+        var result = MakeMap(temp, 3);
+        File.WriteAllText(temp.Combine("Workshop", "MyTown", "pzmw-converted.txt"),
+            $"Converted from the Build 41 map in {original} by PZ Map Wizard.\n");
+
+        var findings = MapChecker.Check(temp.Combine("Workshop", "MyTown"), game, new[] { temp.Combine("subscribed") });
+
+        Assert.DoesNotContain(findings, f => f.Level == FindingLevel.Problem);
+        Assert.Contains(findings, f => f.Level == FindingLevel.Ok && f.Message.Contains("game's own map"));
+        Assert.Contains(findings, f => f.Level == FindingLevel.Warning && f.Message.Contains("original Build 41 map, li_township"));
+    }
+
+    [Fact]
+    public void NewMapOnTheGamesCellsIsStillAProblem()
+    {
+        using var temp = new TempDir();
+        var game = GameInstall.TryOpen(GameTests.MakeGame(temp, "ProjectZomboid", GameTests.PzpkHeader(1)))!;
+        temp.File("ProjectZomboid/media/maps/Muldraugh, KY/100_100.lotheader");
+        MakeMap(temp, 3);
+        var findings = MapChecker.Check(temp.Combine("Workshop", "MyTown"), game, Array.Empty<string>());
+        Assert.Contains(findings, f => f.Level == FindingLevel.Problem && f.Message.Contains("Muldraugh"));
     }
 }

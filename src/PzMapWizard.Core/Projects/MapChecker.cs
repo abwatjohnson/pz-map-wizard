@@ -21,9 +21,6 @@ public sealed record MapFinding(FindingLevel Level, string Message);
 /// </summary>
 public static partial class MapChecker
 {
-    /// <summary>Steam refuses Workshop preview pictures of 1 MB or more.</summary>
-    public const long MaxPreviewBytes = 1024 * 1024;
-
     /// <summary>The zombie amount bytes at the end of a Build 42 .lotheader: one per 8x8 chunk.</summary>
     public const int ZombieBytesPerCell = 32 * 32;
 
@@ -34,10 +31,12 @@ public static partial class MapChecker
     private static partial Regex CellRelativeSpawn();
 
     /// <summary>
+    /// With <paramref name="checkPreview"/> false the Workshop picture is left
+    /// to <see cref="WorkshopPrep"/>, which can also fix it.
     /// Accepts a Workshop item folder (Workshop/&lt;id&gt;), its Contents/mods/&lt;id&gt; folder,
     /// or a plain mods/&lt;id&gt; folder.
     /// </summary>
-    public static IReadOnlyList<MapFinding> Check(string folder, GameInstall? game, IEnumerable<string> modRoots)
+    public static IReadOnlyList<MapFinding> Check(string folder, GameInstall? game, IEnumerable<string> modRoots, bool checkPreview = true)
     {
         var findings = new List<MapFinding>();
         void Ok(string m) => findings.Add(new MapFinding(FindingLevel.Ok, m));
@@ -75,24 +74,37 @@ public static partial class MapChecker
         }
 
         var roots = modRoots.ToList();
+        var convertedFrom = workshopItem is null ? null : ConvertedFrom(workshopItem);
         foreach (var mod in mods)
-            CheckMod(mod, game, roots, Ok, Warn, Problem);
+            CheckMod(mod, game, roots, convertedFrom, Ok, Warn, Problem);
 
-        if (workshopItem is not null)
+        if (workshopItem is not null && checkPreview)
         {
             var preview = Path.Combine(workshopItem, "preview.png");
-            if (!File.Exists(preview))
-                Problem("preview.png is missing next to the Contents folder. Steam needs it to publish.");
-            else if (new FileInfo(preview).Length >= MaxPreviewBytes)
-                Problem("preview.png is 1 MB or larger. Steam won't accept it; save a smaller picture.");
-            else
-                Ok("The Workshop preview picture is fine.");
+            switch (WorkshopPrep.CheckPreview(preview))
+            {
+                case WorkshopPrep.PreviewState.Missing:
+                    Problem("preview.png is missing next to the Contents folder. The game needs it to publish.");
+                    break;
+                case WorkshopPrep.PreviewState.TooBig:
+                    Problem("preview.png is over 1000 KB. The game won't upload it; save a smaller picture.");
+                    break;
+                case WorkshopPrep.PreviewState.WrongSize:
+                    Problem("preview.png must be exactly 256 x 256 pixels, or the game won't upload it.");
+                    break;
+                case WorkshopPrep.PreviewState.Unreadable:
+                    Problem("preview.png isn't a PNG picture the game can read.");
+                    break;
+                default:
+                    Ok("The Workshop preview picture is fine.");
+                    break;
+            }
         }
 
         return findings;
     }
 
-    private static void CheckMod(string mod, GameInstall? game, List<string> modRoots,
+    private static void CheckMod(string mod, GameInstall? game, List<string> modRoots, string? convertedFrom,
         Action<string> ok, Action<string> warn, Action<string> problem)
     {
         var name = Path.GetFileName(mod);
@@ -126,10 +138,10 @@ public static partial class MapChecker
         }
 
         foreach (var map in maps)
-            CheckMap(map, game, modRoots, ok, warn, problem);
+            CheckMap(map, game, modRoots, convertedFrom, ok, warn, problem);
     }
 
-    private static void CheckMap(string map, GameInstall? game, List<string> modRoots,
+    private static void CheckMap(string map, GameInstall? game, List<string> modRoots, string? convertedFrom,
         Action<string> ok, Action<string> warn, Action<string> problem)
     {
         var name = Path.GetFileName(map);
@@ -172,7 +184,21 @@ public static partial class MapChecker
         if (clashes.Count == 0)
             ok($"Map {name}: no other installed map uses the same cells.");
         foreach (var clash in clashes)
+        {
+            if (convertedFrom is not null && clash.Source == "the vanilla map")
+            {
+                // A converted map keeps only the parts that differ from the
+                // game's map and lets the game fill in the rest of those cells.
+                ok($"Map {name}: changes parts of the game's own map in {clash.Cells.Count} cell{(clash.Cells.Count == 1 ? "" : "s")}, as converted maps do. The rest stays the game's own.");
+                continue;
+            }
+            if (convertedFrom is not null && IsOriginal(clash.Source, convertedFrom))
+            {
+                warn($"Map {name}: the original Build 41 map, {clash.MapName}, sits in the same place. Players should turn the original off when they use this version; say so in the description.");
+                continue;
+            }
             problem($"Map {name}: cells {string.Join(" ", clash.Cells.Take(6))}{(clash.Cells.Count > 6 ? " ..." : "")} are also used by {clash.MapName}. The two maps would overwrite each other.");
+        }
     }
 
     private static void CheckZombies(string map, string name, HashSet<CellPos> cells,
@@ -231,6 +257,30 @@ public static partial class MapChecker
             problem($"Map {name}: spawn point {outside[0].X},{outside[0].Y} is outside this map's cells, so players would start somewhere else.");
         else
             ok($"Map {name}: {spawns.Count} spawn point{(spawns.Count == 1 ? " is" : "s are")} inside the map.");
+    }
+
+    /// <summary>The old map folder a converted mod came from, read from the converter's note.</summary>
+    private static string? ConvertedFrom(string workshopItem)
+    {
+        var marker = Path.Combine(workshopItem, Conversion.Build41Converter.MarkerFileName);
+        if (!File.Exists(marker))
+            return null;
+        var match = ConvertedNote().Match(File.ReadAllText(marker));
+        // Older notes or edited ones still mark the map as a conversion.
+        return match.Success ? match.Groups[1].Value.Trim() : "";
+    }
+
+    [GeneratedRegex(@"map in (.+?) by PZ Map Wizard")]
+    private static partial Regex ConvertedNote();
+
+    private static bool IsOriginal(string clashFolder, string convertedFrom)
+    {
+        if (convertedFrom.Length == 0)
+            return false;
+        static string Norm(string p) => Path.TrimEndingDirectorySeparator(p.Replace('\\', '/')).ToLowerInvariant();
+        // The same folder, or another copy of the same old map (say, subscribed and in mods).
+        return Norm(clashFolder) == Norm(convertedFrom)
+               || string.Equals(Path.GetFileName(Norm(clashFolder)), Path.GetFileName(Norm(convertedFrom)), StringComparison.Ordinal);
     }
 
     private static int FloorDiv(int a, int b) => (int)Math.Floor(a / (double)b);

@@ -42,6 +42,14 @@ public static class Program
               maps, and the Workshop preview picture. Give the map's folder in
               Zomboid/Workshop or its mod folder.
 
+          pzmw workshop <map folder> [--prepare] [--workshop <folder>]
+              Checks a map against the game's Workshop upload rules (folder
+              layout, preview.png, file types, workshop.txt). With --prepare,
+              copies it into Zomboid/Workshop (leaving out editing files), makes
+              a 256 x 256 preview.png from the map's poster when needed, and
+              writes workshop.txt with the Build 42 and Map tags. Then upload it
+              from the game: main menu > Workshop > Create and update items.
+
           pzmw old-maps [--game <folder>]
               List the Build 41 maps in your subscribed and installed mods.
 
@@ -69,6 +77,7 @@ public static class Program
                 "unpack-tiles" => UnpackTiles(ParseOptions(args.Skip(1))),
                 "new-map" => NewMap(ParseOptions(args.Skip(1))),
                 "check" => CheckMap(args.Skip(1).ToArray()),
+                "workshop" => Workshop(args.Skip(1).ToArray()),
                 "old-maps" => ListOldMaps(ParseOptions(args.Skip(1))),
                 "convert" => Convert(ParseOptions(args.Skip(1))),
                 null or "help" or "--help" or "-h" => PrintUsage(0),
@@ -279,6 +288,42 @@ public static class Program
             ? $"Ready to publish{(warnings > 0 ? $", but look at the {warnings} item(s) marked CHECK" : "")}."
             : $"{problems} problem(s) to fix before publishing.");
         return problems == 0 ? 0 : 4;
+    }
+
+    private static int Workshop(string[] args)
+    {
+        if (args.Length == 0 || args[0].StartsWith("--", StringComparison.Ordinal))
+            throw new ArgumentException("Give the map folder, like: pzmw workshop \"%USERPROFILE%\\Zomboid\\Workshop\\MyTown\" --prepare");
+        var prepare = args.Contains("--prepare");
+        var options = ParseOptions(args.Skip(1).Where(a => a != "--prepare"));
+        var root = options.TryGetValue("workshop", out var w) ? Path.GetFullPath(w) : WorkshopPrep.DefaultWorkshopFolder();
+
+        var plan = WorkshopPrep.Plan(Path.GetFullPath(args[0]), root);
+        if (prepare && plan.Fixes.Count > 0 && !plan.HasBlockingProblems)
+        {
+            var item = WorkshopPrep.Apply(plan);
+            Console.WriteLine($"Prepared {item}");
+            plan = WorkshopPrep.Plan(item, root);
+        }
+
+        foreach (var finding in plan.Findings)
+        {
+            var mark = finding.Level switch
+            {
+                FindingLevel.Ok => "  OK     ",
+                FindingLevel.Warning => "  CHECK  ",
+                _ => "  FIX    ",
+            };
+            Console.WriteLine(mark + finding.Message);
+        }
+        foreach (var fix in plan.Fixes)
+            Console.WriteLine($"  TODO   {fix} (run again with --prepare)");
+
+        if (plan.HasBlockingProblems)
+            return 4;
+        if (plan.Fixes.Count == 0)
+            Console.WriteLine($"Ready: in the game, click Workshop > Create and update items, and choose {Path.GetFileName(plan.ItemFolder)}.");
+        return 0;
     }
 
     private static int ListOldMaps(Dictionary<string, string> options)
