@@ -1,3 +1,4 @@
+using PzMapWizard.Core.Buildings;
 using PzMapWizard.Core.Conversion;
 using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Packs;
@@ -29,13 +30,22 @@ public static class Program
           pzmw new-map --id <MyTown> --title "<My Town>" --at <x,y> [--size <w,h>]
                        [--project <folder>] [--workshop <folder>] [--game <folder>]
                        [--description "<text>"] [--tools <folder>] [--allow-clash]
+                       [--starter-town]
               Create a WorldEd project and a Build 42 mod folder for a new map,
               wired so Generate Lots writes straight into the mod. --at is the
               world cell of the top-left corner (256-square cells); --size
               defaults to 1,1. Stops if the cells are already used by the
               vanilla map or another installed map, unless --allow-clash.
               With --tools (the PZ Mapping Tools folder), cell previews are
-              switched on in WorldEd for the new project.
+              switched on in WorldEd for the new project. --starter-town adds a
+              road with three houses, a corner shop and a garage to the first cell.
+          pzmw house --out <file.tbx> [--project <file.pzw> --cell <x,y> --at <x,y>]
+              Write a small furnished house (two bedrooms, bathroom, living room,
+              kitchen, roof) as a BuildingEd building. With --project, also place
+              it in that WorldEd project: --cell is the cell inside the project
+              (0,0 is the top-left cell) and --at the square inside that cell
+              for the house's top-left corner.
+
           pzmw check <map folder> [--game <folder>]
               Checks a map before you publish it: mod and map files, Generate
               Lots output, zombie amounts, spawn points, cells shared with other
@@ -76,6 +86,7 @@ public static class Program
                 "configure" => Configure(ParseOptions(args.Skip(1))),
                 "unpack-tiles" => UnpackTiles(ParseOptions(args.Skip(1))),
                 "new-map" => NewMap(ParseOptions(args.Skip(1))),
+                "house" => House(ParseOptions(args.Skip(1))),
                 "check" => CheckMap(args.Skip(1).ToArray()),
                 "workshop" => Workshop(args.Skip(1).ToArray()),
                 "old-maps" => ListOldMaps(ParseOptions(args.Skip(1))),
@@ -201,7 +212,8 @@ public static class Program
         options.TryGetValue("description", out var description);
 
         var map = new NewMapOptions(id, title, origin, size.X, size.Y,
-            Path.GetFullPath(project), Path.GetFullPath(workshop), description ?? "");
+            Path.GetFullPath(project), Path.GetFullPath(workshop), description ?? "",
+            StarterTown: options.ContainsKey("starter-town"));
         var problems = NewMapCreator.Validate(map);
         if (problems.Count > 0)
         {
@@ -256,6 +268,25 @@ public static class Program
         Console.WriteLine($"  Map files go to: {result.MapFolder}");
         Console.WriteLine($"  Players start at {result.FirstSpawn.X},{result.FirstSpawn.Y}.");
         Console.WriteLine($"Next steps are in {Path.Combine(map.ProjectFolder, "NEXT-STEPS.txt")}");
+        return 0;
+    }
+
+    private static int House(Dictionary<string, string> options)
+    {
+        var output = Path.GetFullPath(Require(options, "out"));
+        if (!output.EndsWith(".tbx", StringComparison.OrdinalIgnoreCase))
+            throw new ArgumentException("--out must end in .tbx.");
+        var house = StarterHouse.Build();
+        TbxWriter.Write(house, output);
+        Console.WriteLine($"Wrote {output}");
+
+        if (options.TryGetValue("project", out var project))
+        {
+            var cell = ParsePair(Require(options, "cell"), "--cell");
+            var at = ParsePair(Require(options, "at"), "--at");
+            ProjectLots.Add(project, cell.X, cell.Y, at.X, at.Y, output, house.Width, house.Height);
+            Console.WriteLine($"Placed it in {project}, cell {cell.X},{cell.Y} at {at.X},{at.Y}.");
+        }
         return 0;
     }
 
@@ -447,7 +478,7 @@ public static class Program
             ? value
             : throw new ArgumentException($"Missing --{name} <folder>.");
 
-    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "allow-clash" };
+    private static readonly HashSet<string> Flags = new(StringComparer.OrdinalIgnoreCase) { "force", "allow-clash", "starter-town" };
 
     internal static Dictionary<string, string> ParseOptions(IEnumerable<string> args)
     {

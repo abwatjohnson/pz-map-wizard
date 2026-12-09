@@ -51,6 +51,10 @@ public sealed class MainWindow : Window
     private readonly NumericUpDown _widthBox = Number(1, NewMapCreator.MaxCellsPerSide, 1);
     private readonly NumericUpDown _heightBox = Number(1, NewMapCreator.MaxCellsPerSide, 1);
     private readonly TextBox _projectsBox = PathBox("Where map projects are kept");
+    private readonly CheckBox _townBox = new()
+    {
+        Content = "Start with a small town: a road through the first cell with three furnished houses, a corner shop and a garage",
+    };
     private readonly TextBlock _mapStatus = Status();
     private readonly Button _createButton = new() { Content = "Create my map" };
     private readonly Button _openFolderButton = new() { Content = "Open project folder", IsVisible = false };
@@ -208,6 +212,7 @@ public sealed class MainWindow : Window
                                     Field("Size (cells wide, tall)", Buttons(_widthBox, _heightBox)),
                                     3, 2),
                                 Field("Projects folder", Row(_projectsBox, BrowseButton(_projectsBox, "Choose where to keep map projects"))),
+                                _townBox,
                                 Buttons(_createButton, _openExistingButton),
                                 _mapStatus,
                                 _successPanel),
@@ -417,7 +422,8 @@ public sealed class MainWindow : Window
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var map = new NewMapOptions(id, title, origin, w, h,
             Path.GetFullPath(Path.Combine(projects, id.Length > 0 ? id : "_")),
-            Path.Combine(home, "Zomboid", "Workshop"));
+            Path.Combine(home, "Zomboid", "Workshop"),
+            StarterTown: _townBox.IsChecked == true);
 
         var problems = NewMapCreator.Validate(map);
         if (problems.Count > 0) { Show(_mapStatus, false, string.Join("\n", problems)); return; }
@@ -451,7 +457,7 @@ public sealed class MainWindow : Window
             _lastFirstCellMap = Path.Combine(map.ProjectFolder, NewMapCreator.CellMapRelativePath(0, 0));
             _checkBox.Text = NewMapCreator.WorkshopItemPath(map);
             Show(_mapStatus, null, "");
-            ShowNextSteps(title);
+            ShowNextSteps(title, map.StarterTown);
             _successPanel.IsVisible = true;
             _worldEdButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.WorldEd) is not null;
             _tileZedButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.TileZed) is not null;
@@ -464,16 +470,18 @@ public sealed class MainWindow : Window
         }
     }
 
-    private void ShowNextSteps(string title)
+    private void ShowNextSteps(string title, bool starterTown)
     {
         _nextSteps.Children.Clear();
         _nextSteps.Children.Add(new TextBlock { Text = $"{title} is ready", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Good });
         var steps = new[]
         {
-            "Open it in WorldEd. Every cell starts as a field of grass.",
+            starterTown
+                ? "Open it in WorldEd. The first cell has your town and any others start as grass. Each building is a BuildingEd file in the project's buildings folder."
+                : "Open it in WorldEd. Every cell starts as a field of grass.",
             "To build, right-click a cell in WorldEd and choose Open in TileZed.",
             "When you want to try it, choose File > Generate Lots 8x8 > All Cells... in WorldEd.",
-            $"Start Project Zomboid, turn on the \"{title}\" mod, and pick the map when you start a new game.",
+            $"Start Project Zomboid and start a new game. Tick the \"{title}\" mod in that game's own mod list, then pick the map.",
             "Before you share it, use step 5 below to check it.",
         };
         for (var i = 0; i < steps.Length; i++)

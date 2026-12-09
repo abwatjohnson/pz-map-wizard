@@ -14,6 +14,7 @@ namespace PzMapWizard.Core.Projects;
 /// <param name="Height">Height in cells.</param>
 /// <param name="ProjectFolder">Where the WorldEd project and its source files go.</param>
 /// <param name="WorkshopFolder">The game's Workshop folder, normally Zomboid/Workshop in the user's home.</param>
+/// <param name="StarterTown">Adds a road with houses, a shop and a garage to the first cell.</param>
 public sealed record NewMapOptions(
     string Id,
     string Title,
@@ -22,7 +23,8 @@ public sealed record NewMapOptions(
     int Height,
     string ProjectFolder,
     string WorkshopFolder,
-    string Description = "");
+    string Description = "",
+    bool StarterTown = false);
 
 /// <summary>The files a new map setup created.</summary>
 public sealed record NewMapResult(string ProjectFile, string ModFolder, string MapFolder, CellPos FirstSpawn);
@@ -98,15 +100,24 @@ public static partial class NewMapCreator
         WritePlaceholder(Path.Combine(map, "thumb.png"), 256, 256, o.Title);
         WritePlaceholder(Path.Combine(WorkshopItemPath(o), "preview.png"), 256, 256, o.Title);
 
+        var town = o.StarterTown ? Projects.StarterTown.Plots() : null;
         for (var y = 0; y < o.Height; y++)
+        {
             for (var x = 0; x < o.Width; x++)
-                Write(Path.Combine(o.ProjectFolder, CellMapRelativePath(x, y)),
-                    GrassCellMap.Build(HashCode.Combine(o.Origin.X + x, o.Origin.Y + y)));
+            {
+                var cell = new CellPainter(HashCode.Combine(o.Origin.X + x, o.Origin.Y + y));
+                if (town is not null && x == 0 && y == 0)
+                    Projects.StarterTown.PaintGround(cell, town);
+                Write(Path.Combine(o.ProjectFolder, CellMapRelativePath(x, y)), cell.ToTmx());
+            }
+        }
 
         WriteZombieSpawnMap(Path.Combine(o.ProjectFolder, ZombieSpawnMapFileName), o.Width, o.Height);
 
         var project = ProjectFilePath(o);
         Write(project, ProjectXml(o, Path.GetRelativePath(o.ProjectFolder, map)));
+        if (town is not null)
+            Projects.StarterTown.AddBuildings(project, town);
         Write(Path.Combine(o.ProjectFolder, "NEXT-STEPS.txt"), NextSteps(o, project, map));
 
         return new NewMapResult(project, mod, map, spawn);
@@ -232,12 +243,13 @@ public static partial class NewMapCreator
         2. Every cell starts covered in grass. If a cell looks grey,
            right-click it and tick Show Thumbnail. Right-click a cell and
            choose Open in TileZed to start painting your map. Each cell is
-           256 x 256 squares.
+           256 x 256 squares.{TownNote(o)}
         3. Choose File > Generate Lots 8x8 > All Cells... The files go straight
            into the mod:
            {map}
-        4. Start Project Zomboid, enable the "{o.Title}" mod, and pick the map
-           when you start a new game. You start in the middle of the first cell.
+        4. Start Project Zomboid and start a new game. In the new game's own
+           mod list, tick the "{o.Title}" mod, then pick the map. You start in
+           the middle of the first cell.
         5. To share it, use the game's Workshop menu. The mod is already in
            {WorkshopItemPath(o)}
 
@@ -250,6 +262,14 @@ public static partial class NewMapCreator
         before you publish.
 
         """.Replace("\r\n", "\n");
+
+    private static string TownNote(NewMapOptions o) => !o.StarterTown ? "" : """
+
+           The first cell has a starter town: a road with three houses, a
+           corner shop and a garage. Each building is a BuildingEd file in
+           the "buildings" folder, so you can open one in BuildingEd to
+           change it.
+        """.Replace("\r\n", "\n").TrimEnd();
 
     private static string OneLine(string text, string fallback)
     {
