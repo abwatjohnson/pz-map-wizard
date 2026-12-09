@@ -62,14 +62,19 @@ Run this again after a big game update, so the tools see any new tiles.
 Type a name for your map, pick where it sits in the game world (or click
 **Find a free spot**) and how big it is, then click **Create my map**.
 
+Tick **Start with a small town** to get a head start: the first cell gets a road
+with three furnished houses, a corner shop and a garage. Each building is an
+ordinary BuildingEd file in the project's `buildings` folder, so you can change
+or delete any of them. Leave it unticked to start with plain grass.
+
 Maps are made of cells, 256 by 256 squares each. Your map sits beside the main
 map, so it mustn't overlap it or any other map mod you have installed; the wizard
 checks that for you.
 
 When it's done, the green box lists what to do next, with buttons to open the
 map in WorldEd or paint its first cell in TileZed. To try your map in the game,
-run **File > Generate Lots** in WorldEd, then start Project Zomboid, turn on your
-map's mod, and pick it when you start a new game.
+run **File > Generate Lots** in WorldEd, then start Project Zomboid and start a
+new game. Tick your map's mod in that game's own mod list, then pick the map.
 
 **Open an existing map in WorldEd...** opens any map project you made earlier.
 
@@ -107,8 +112,8 @@ map in your `Zomboid\Workshop` folder. You then upload it from the game's own
   converted, but the wizard doesn't make maps for Build 41.
 - **Maps with their own tile pictures can't be converted yet.** If an old map
   brings custom tile packs, step 4 can't convert it.
-- **The wizard doesn't build the map for you.** It sets everything up; the
-  buildings, roads and scenery are made in WorldEd, TileZed and BuildingEd.
+- **The wizard doesn't build the map for you.** Apart from the optional starter
+  town, the buildings, roads and scenery are made in WorldEd, TileZed and BuildingEd.
 - **PZ Reverse Mapper is a separate download.** Its licence allows personal use
   only, so the wizard never includes or copies it.
 

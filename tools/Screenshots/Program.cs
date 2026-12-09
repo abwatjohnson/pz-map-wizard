@@ -153,6 +153,7 @@ window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string ==
 
 var title = window.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.ToString()?.Contains("For example") == true);
 title.Text = "Riverbend";
+window.GetVisualDescendants().OfType<CheckBox>().First(c => (c.Content as string)?.StartsWith("Start with a small town") == true).IsChecked = true;
 Dispatcher.UIThread.RunJobs();
 var create = window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Create my map");
 create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
