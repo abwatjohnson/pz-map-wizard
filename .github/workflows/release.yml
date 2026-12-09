@@ -1,19 +1,22 @@
 name: Windows build
 
 # Every change merged into main publishes PzMapWizard.exe and pzmw.exe to the
-# "latest" release, so there is always one download link:
-# https://github.com/<owner>/<repo>/releases/tag/latest
+# "latest" pre-release (the development build):
+#   https://github.com/<owner>/<repo>/releases/tag/latest
+# Pushing a version tag such as v1.1.0 publishes a numbered release instead.
+# That is what the README links to and what the wizard's update check reads.
 
 on:
   push:
     branches: [main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
   contents: write
 
 concurrency:
-  group: release-latest
+  group: release-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -24,6 +27,16 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - name: Check the tag matches the version
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Directory.Build.props)
+          if [ "$tag" != "$version" ]; then
+            echo "::error::Tag $GITHUB_REF_NAME doesn't match <Version>$version</Version> in Directory.Build.props. Bump the version first."
+            exit 1
+          fi
       - name: Publish
         shell: bash
         run: |
@@ -31,17 +44,31 @@ jobs:
           dotnet publish src/PzMapWizard.App $common
           dotnet publish src/PzMapWizard.Cli $common
           ls -la out
-      - name: Upload to the "latest" release
+      - name: Upload to the development build
+        if: github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          notes="Built from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). Download PzMapWizard.exe and double-click it."
+          notes="Development build from ${GITHUB_SHA::7} on $(date -u +%Y-%m-%d). It has the newest changes but hasn't been through a release yet. For the tested version, use the latest numbered release."
           if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest --title "PZ Map Wizard (latest build)" --notes "$notes" --prerelease
+            gh release edit latest --title "PZ Map Wizard (development build)" --notes "$notes" --prerelease
           else
-            gh release create latest --title "PZ Map Wizard (latest build)" --notes "$notes" --prerelease --target "$GITHUB_SHA"
+            gh release create latest --title "PZ Map Wizard (development build)" --notes "$notes" --prerelease --target "$GITHUB_SHA"
           fi
           git tag -f latest "$GITHUB_SHA"
           git push -f origin refs/tags/latest
           gh release upload latest out/PzMapWizard.exe out/pzmw.exe --clobber
+      - name: Publish the numbered release
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          intro="Download **PzMapWizard.exe** and double-click it. Windows may warn that it's from an unknown publisher: see [the README](https://github.com/${GITHUB_REPOSITORY}#windows-says-it-protected-your-pc) for why and what to do."
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" out/PzMapWizard.exe out/pzmw.exe --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" out/PzMapWizard.exe out/pzmw.exe \
+              --title "PZ Map Wizard ${GITHUB_REF_NAME#v}" --notes "$intro" --generate-notes --latest --verify-tag
+          fi

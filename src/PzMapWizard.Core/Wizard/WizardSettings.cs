@@ -11,6 +11,12 @@ public sealed class WizardSettings
     public string? ProjectsFolder { get; set; }
     public string? ReverseMapperFolder { get; set; }
 
+    /// <summary>Whether to ask GitHub for a newer version at start-up.</summary>
+    public bool CheckForUpdates { get; set; } = true;
+
+    /// <summary>A newer version the user chose not to hear about again, like "1.1.0".</summary>
+    public string? SkippedVersion { get; set; }
+
     public static string DefaultPath => Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "PzMapWizard", "settings.json");
 

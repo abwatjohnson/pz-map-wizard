@@ -31,6 +31,8 @@ public sealed class MainWindow : Window
     private static readonly IBrush HeaderBack = Brush(0x22, 0x2B, 0x20);
     private static readonly IBrush SuccessBack = Brush(0xEC, 0xF4, 0xE8);
     private static readonly IBrush SuccessLine = Brush(0xBF, 0xD8, 0xB6);
+    private static readonly IBrush UpdateBack = Brush(0xFB, 0xF1, 0xD9);
+    private static readonly IBrush UpdateLine = Brush(0xE6, 0xD3, 0xA3);
 
     private readonly WizardSettings _settings = WizardSettings.Load();
 
@@ -89,6 +91,8 @@ public sealed class MainWindow : Window
     private string? _lastProjectFolder;
     private string? _lastProjectFile;
     private string? _lastFirstCellMap;
+
+    private readonly Border _updateBanner = new() { IsVisible = false };
 
     public MainWindow()
     {
@@ -175,6 +179,7 @@ public sealed class MainWindow : Window
             Children =
             {
                 Header(),
+                DockTop(_updateBanner),
                 new ScrollViewer
                 {
                     Content = new StackPanel
@@ -233,6 +238,52 @@ public sealed class MainWindow : Window
         CheckTools();
         UpdateReverseMapperSteps();
         _ = LoadOldMapsAsync();
+        _ = CheckForUpdateAsync();
+    }
+
+    // ---- New version check ----
+
+    private async Task CheckForUpdateAsync()
+    {
+        if (!_settings.CheckForUpdates) return;
+        var update = await UpdateCheck.FindNewerAsync();
+        if (update is null || update.Latest.ToString(3) == _settings.SkippedVersion) return;
+        ShowUpdate(update);
+    }
+
+    private void ShowUpdate(UpdateInfo update)
+    {
+
+        var download = new Button { Content = "Download" };
+        download.Classes.Add("accent");
+        download.Click += (_, _) => OpenUrl(update.Url);
+        var later = new Button { Content = "Not now" };
+        later.Click += (_, _) => _updateBanner.IsVisible = false;
+        var skip = new Button { Content = "Skip this version" };
+        skip.Click += (_, _) =>
+        {
+            _updateBanner.IsVisible = false;
+            _settings.SkippedVersion = update.Latest.ToString(3);
+            _settings.Save();
+        };
+
+        var message = new TextBlock
+        {
+            Text = $"PZ Map Wizard {update.Latest.ToString(3)} is out. You have {UpdateCheck.CurrentVersionText}.",
+            Foreground = Ink, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        var row = new DockPanel { LastChildFill = true };
+        var buttons = Buttons(download, later, skip);
+        DockPanel.SetDock(buttons, Dock.Right);
+        row.Children.Add(buttons);
+        row.Children.Add(message);
+        _updateBanner.Child = row;
+        _updateBanner.Background = UpdateBack;
+        _updateBanner.BorderBrush = UpdateLine;
+        _updateBanner.BorderThickness = new Thickness(0, 0, 0, 1);
+        _updateBanner.Padding = new Thickness(28, 10);
+        _updateBanner.IsVisible = true;
     }
 
     // ---- Step 1 ----
@@ -994,7 +1045,21 @@ public sealed class MainWindow : Window
             Spacing = 4,
             Children =
             {
-                new TextBlock { Text = "PZ Map Wizard", FontSize = 24, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
+                new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    Spacing = 10,
+                    Children =
+                    {
+                        new TextBlock { Text = "PZ Map Wizard", FontSize = 24, FontWeight = FontWeight.SemiBold, Foreground = Brushes.White },
+                        new TextBlock
+                        {
+                            Text = "Version " + UpdateCheck.CurrentVersionText, FontSize = 13,
+                            Foreground = Brush(0x9C, 0xA8, 0x95), VerticalAlignment = VerticalAlignment.Bottom,
+                            Margin = new Thickness(0, 0, 0, 4),
+                        },
+                    },
+                },
                 new TextBlock
                 {
                     Text = "Set up the mapping tools, then start a new Build 42 map or bring an old one over.",
