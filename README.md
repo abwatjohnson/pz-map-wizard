@@ -67,10 +67,11 @@ with three furnished houses, a corner shop and a garage. Each building is an
 ordinary BuildingEd file in the project's `buildings` folder, so you can change
 or delete any of them. Leave it unticked to start with plain grass.
 
-Tick **Start from a real place** to build on a real town instead. Paste a
-position (in Google Maps, right-click a spot and click the numbers at the top) or
-an OpenStreetMap link; that spot becomes the middle of your map, at one metre per
-square and up to 8 x 8 cells. The wizard downloads the roads, water, woods, parks
+Tick **Start from a real place** to build on a real town instead. A map
+appears with your cell grid over it: search for a town or address (or paste a
+position or a Google Maps or OpenStreetMap link), then drag the map until the
+grid covers what you want. The size boxes change the grid, up to 8 x 8 cells,
+at one metre per square. The wizard downloads the roads, water, woods, parks
 and building outlines from OpenStreetMap and draws them in the picture format
 WorldEd reads. In WorldEd, choose **File > BMP To TMX > All Cells...** once and
 WorldEd turns it into cell maps, with smooth edges, trees and grass. Real

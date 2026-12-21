@@ -117,6 +117,52 @@ public class RealPlaceTests
     }
 
     [Fact]
+    public void MapPicturesUseTheStandardTileMaths()
+    {
+        // Zoom 0 is one 256-pixel tile; (0, 0) sits in its middle.
+        var (x, y) = WebMercator.ToPixels(new LatLon(0, 0), 0);
+        Assert.Equal(128, x, 6);
+        Assert.Equal(128, y, 6);
+
+        var back = WebMercator.FromPixels(WebMercator.ToPixels(Centre, 15).X, WebMercator.ToPixels(Centre, 15).Y, 15);
+        Assert.Equal(Centre.Lat, back.Lat, 6);
+        Assert.Equal(Centre.Lon, back.Lon, 6);
+
+        // A tile at zoom 17 near Louisville is about 0.9 m per pixel.
+        Assert.Equal(1 / 0.94, WebMercator.PixelsPerMetre(38.2, 17), 1);
+        Assert.Equal("https://tile.openstreetmap.org/14/4285/6301.png", WebMercator.TileUrl(14, 4285, 6301));
+    }
+
+    [Fact]
+    public void ZoomsSoTheGridFits()
+    {
+        var z = WebMercator.ZoomToFit(256, 256, 38.2, 700, 400);
+        var size = 256 * WebMercator.PixelsPerMetre(38.2, z);
+        Assert.InRange(size, 0.3 * 400, 0.6 * 400);
+        Assert.True(WebMercator.ZoomToFit(2048, 2048, 38.2, 700, 400) < z);
+    }
+
+    [Fact]
+    public void ReadsThePlaceSearchAnswer()
+    {
+        var json = """[{"lat":"38.2542376","lon":"-85.7594070","display_name":"Louisville, Jefferson County, Kentucky, United States"}]""";
+        var found = PlaceSearch.ParseResult(json);
+        Assert.NotNull(found);
+        Assert.Equal(38.2542376, found!.Value.Item1.Lat, 6);
+        Assert.StartsWith("Louisville", found.Value.Item2);
+        Assert.Null(PlaceSearch.ParseResult("[]"));
+    }
+
+    [Fact]
+    public async Task TypedPositionsNeedNoSearch()
+    {
+        var handler = new FakeServers();
+        var found = await new PlaceSearch(new HttpClient(handler)).FindAsync("38.2028, -85.7620");
+        Assert.Equal(38.2028, found!.Value.Place.Lat, 6);
+        Assert.Empty(handler.Asked);
+    }
+
+    [Fact]
     public void LimitsTheSize()
     {
         Assert.Empty(new PlaceArea(Centre, 8, 8).Validate());

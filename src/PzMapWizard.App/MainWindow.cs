@@ -60,7 +60,11 @@ public sealed class MainWindow : Window
     {
         Content = "Start from a real place: roads, water, woods and parks from OpenStreetMap",
     };
-    private readonly TextBox _placeBox = new() { Watermark = "For example: 38.2028, -85.7620" };
+    private readonly TextBox _placeBox = new() { Watermark = "A town, an address, a position (38.2028, -85.7620) or a map link" };
+    private readonly Button _findPlaceButton = new() { Content = "Go" };
+    private readonly PlaceMapView _placeMap = new() { Height = 400 };
+    private readonly TextBlock _placeStatus = Status();
+    private bool _placeChosen;
     private readonly StackPanel _realPlacePanel = new() { Spacing = 8, IsVisible = false, Margin = new Thickness(24, 0, 0, 0) };
     private readonly ProgressBar _mapProgress = new() { IsIndeterminate = true, IsVisible = false, Height = 6 };
     private readonly Image _previewImage = new() { MaxHeight = 320, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
@@ -128,13 +132,25 @@ public sealed class MainWindow : Window
         _createButton.Click += async (_, _) => await CreateMapAsync();
         _realPlaceBox.IsCheckedChanged += (_, _) => RealPlaceToggled();
         _townBox.IsCheckedChanged += (_, _) => { if (_townBox.IsChecked == true) _realPlaceBox.IsChecked = false; };
-        var findPlace = new Button { Content = "Find it on OpenStreetMap" };
-        findPlace.Click += (_, _) => OpenLink("https://www.openstreetmap.org/");
-        _realPlacePanel.Children.Add(Field("Place (paste a position or a map link)", Row(_placeBox, findPlace)));
+        _findPlaceButton.Click += async (_, _) => await FindPlaceAsync();
+        _placeBox.KeyDown += async (_, e) => { if (e.Key == Avalonia.Input.Key.Enter) await FindPlaceAsync(); };
+        _placeMap.CentreChanged += (_, _) => _placeChosen = true;
+        _widthBox.ValueChanged += (_, _) => _placeMap.SetCells((int)(_widthBox.Value ?? 1), (int)(_heightBox.Value ?? 1));
+        _heightBox.ValueChanged += (_, _) => _placeMap.SetCells((int)(_widthBox.Value ?? 1), (int)(_heightBox.Value ?? 1));
+        _realPlacePanel.Children.Add(Field("Find a place", Row(_placeBox, _findPlaceButton)));
+        _realPlacePanel.Children.Add(_placeStatus);
+        _realPlacePanel.Children.Add(new Border
+        {
+            Child = _placeMap,
+            CornerRadius = new CornerRadius(6),
+            ClipToBounds = true,
+            BorderBrush = Line,
+            BorderThickness = new Thickness(1),
+        });
         _realPlacePanel.Children.Add(new TextBlock
         {
-            Text = "In Google Maps, right-click a spot and click the numbers at the top to copy them. On OpenStreetMap, copy the page's address. " +
-                   $"That spot becomes the middle of your map. One square is one metre, so each cell covers 256 m; a real place can be up to {PlaceArea.MaxCellsPerSide} x {PlaceArea.MaxCellsPerSide} cells.",
+            Text = "Drag the map to move it under the grid, and scroll to zoom. Everything inside the grid goes into your map, " +
+                   $"one square to a metre, so each cell covers 256 m. Change the size boxes above to change the grid (up to {PlaceArea.MaxCellsPerSide} x {PlaceArea.MaxCellsPerSide} cells).",
             TextWrapping = TextWrapping.Wrap,
             Foreground = Muted,
         });
@@ -432,6 +448,34 @@ public sealed class MainWindow : Window
         Show(_mapStatus, true, $"Cells {spot.X},{spot.Y} are free.");
     }
 
+    private async Task FindPlaceAsync()
+    {
+        var text = _placeBox.Text ?? "";
+        if (text.Trim().Length == 0)
+            return;
+        _findPlaceButton.IsEnabled = false;
+        try
+        {
+            var found = await new PlaceSearch().FindAsync(text);
+            if (found is null)
+            {
+                Show(_placeStatus, false, $"Couldn't find \"{text.Trim()}\". Try adding the state or country.");
+                return;
+            }
+            _placeMap.GoTo(found.Value.Place);
+            _placeChosen = true;
+            Show(_placeStatus, true, found.Value.Name);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            Show(_placeStatus, false, "Couldn't search for the place. Check your internet connection, or paste a position instead.");
+        }
+        finally
+        {
+            _findPlaceButton.IsEnabled = true;
+        }
+    }
+
     private void RealPlaceToggled()
     {
         var on = _realPlaceBox.IsChecked == true;
@@ -441,6 +485,8 @@ public sealed class MainWindow : Window
         var max = on ? PlaceArea.MaxCellsPerSide : NewMapCreator.MaxCellsPerSide;
         _widthBox.Maximum = max;
         _heightBox.Maximum = max;
+        if (on)
+            _placeMap.SetCells((int)(_widthBox.Value ?? 1), (int)(_heightBox.Value ?? 1));
     }
 
     private async Task CreateMapAsync()
@@ -459,13 +505,12 @@ public sealed class MainWindow : Window
         PlaceArea? area = null;
         if (_realPlaceBox.IsChecked == true)
         {
-            var centre = PlaceArea.ParsePosition(_placeBox.Text);
-            if (centre is null)
+            if (!_placeChosen)
             {
-                Show(_mapStatus, false, "Paste the real place's position, such as 38.2028, -85.7620, or a Google Maps or OpenStreetMap link.");
+                Show(_mapStatus, false, "Find your place on the map first: search for it, or drag the map until the grid covers it.");
                 return;
             }
-            area = new PlaceArea(centre.Value, w, h);
+            area = new PlaceArea(_placeMap.Centre, w, h);
             var areaProblems = area.Validate();
             if (areaProblems.Count > 0) { Show(_mapStatus, false, string.Join("\n", areaProblems)); return; }
         }
@@ -554,12 +599,6 @@ public sealed class MainWindow : Window
             _previewImage.IsVisible = true;
         }
         catch (Exception ex) when (ex is IOException or ArgumentException) { }
-    }
-
-    private static void OpenLink(string url)
-    {
-        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
-        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
     private void ShowNextSteps(string title, bool starterTown, PlaceTerrain? realPlace = null)
