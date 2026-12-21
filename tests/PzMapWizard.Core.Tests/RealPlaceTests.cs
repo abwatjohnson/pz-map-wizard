@@ -76,6 +76,8 @@ public class RealPlaceTests
         .Way(OsmJson.Box(110, 140, 120, 150), "building", "house")
         .Way(OsmJson.Box(110, 100, 122, 112), "building", "yes")
         .Node(70, 200, "natural", "tree")
+        .Way(OsmJson.Box(140, 100, 160, 112), "building", "retail", "building:levels", "2")
+        .Node(150, 105, "shop", "supermarket", "name", "Kroger")
         // A roundabout is a closed way but still a road, not an area.
         .Way(OsmJson.Box(30, 200, 40, 210), "highway", "residential", "junction", "roundabout")
         .ToString();
@@ -257,9 +259,37 @@ public class RealPlaceTests
         Assert.True(t.IsBuilding(115, 145));
         Assert.Equal(Ground.PavingStone, t.GroundAt(115, 145));
         Assert.False(t.IsBuilding(105, 145));
-        Assert.Equal(2, t.BuildingCount);
+        Assert.Equal(3, t.BuildingCount);
 
         Assert.Equal(Vegetation.Trees, t.VegetationAt(70, 200));
+    }
+
+    [Fact]
+    public void KeepsBuildingOutlinesForPzagent()
+    {
+        var t = SampleTerrain();
+
+        var house = Assert.Single(t.Buildings, b => b.OsmBuilding == "house");
+        Assert.Equal((110, 140, 10, 10), (house.X, house.Y, house.Width, house.Height));
+        Assert.Equal("house", house.Kind);
+        Assert.Equal(1.0, house.Fill);
+
+        // The shop point inside the outline says it's a supermarket; its levels give storeys.
+        var shop = Assert.Single(t.Buildings, b => b.OsmBuilding == "retail");
+        Assert.Equal("grocery", shop.Kind);
+        Assert.Equal(2, shop.Storeys);
+        Assert.Equal("Kroger", shop.Name);
+
+        Assert.Null(Assert.Single(t.Buildings, b => b.OsmBuilding == "yes").Kind);
+
+        using var temp = new TempDir();
+        var path = temp.Combine("Town_footprints.json");
+        PlaceFootprints.Write(t, path);
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(path));
+        Assert.Equal(256, doc.RootElement.GetProperty("cell_size").GetInt32());
+        var fps = doc.RootElement.GetProperty("footprints").EnumerateArray().ToList();
+        Assert.Equal(3, fps.Count);
+        Assert.Contains(fps, f => f.GetProperty("x").GetInt32() == 110 && f.GetProperty("kind").GetString() == "house");
     }
 
     [Fact]
@@ -300,6 +330,7 @@ public class RealPlaceTests
         var bmp = Path.Combine(o.ProjectFolder, "RealTown.bmp");
         var veg = Path.Combine(o.ProjectFolder, "RealTown_veg.bmp");
         Assert.True(File.Exists(veg));
+        Assert.True(File.Exists(Path.Combine(o.ProjectFolder, "RealTown_footprints.json")));
         Assert.True(File.Exists(Path.Combine(o.ProjectFolder, NewMapCreator.RealPlacePreviewFileName)));
         var bytes = File.ReadAllBytes(bmp);
         Assert.Equal((byte)'B', bytes[0]);

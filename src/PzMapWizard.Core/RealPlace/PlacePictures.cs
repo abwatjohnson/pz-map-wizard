@@ -118,3 +118,39 @@ public static class PlacePictures
         };
     }
 }
+
+/// <summary>
+/// Writes a real place's building outlines as &lt;id&gt;_footprints.json, in the
+/// format pzagent's <c>pzworld.py populate</c> reads, so it can generate,
+/// furnish and place a BuildingEd building on each one.
+/// </summary>
+public static class PlaceFootprints
+{
+    public static void Write(PlaceTerrain t, string path)
+    {
+        var doc = new Dictionary<string, object?>
+        {
+            ["source"] = "OpenStreetMap (map data (c) OpenStreetMap contributors)",
+            ["tiles"] = new[] { t.Width, t.Height },
+            ["cell_size"] = PlaceArea.CellSize,
+            ["cells"] = new[] { t.Area.WidthCells, t.Area.HeightCells },
+            ["note"] = "x/y/width/height are in tiles from the top-left of the world. kind and storeys come from " +
+                       "OpenStreetMap tags when they are clear; pzworld picks them otherwise.",
+            ["footprints"] = t.Buildings.Select(b =>
+            {
+                var fp = new Dictionary<string, object?>
+                {
+                    ["x"] = b.X, ["y"] = b.Y, ["width"] = b.Width, ["height"] = b.Height, ["fill"] = b.Fill,
+                    ["osm_building"] = b.OsmBuilding,
+                };
+                if (b.Kind is not null) fp["kind"] = b.Kind;
+                if (b.Storeys is not null) fp["storeys"] = b.Storeys;
+                if (b.Name is not null) fp["name"] = b.Name;
+                return fp;
+            }).ToList(),
+        };
+        Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path))!);
+        File.WriteAllText(path, System.Text.Json.JsonSerializer.Serialize(doc,
+            new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+    }
+}

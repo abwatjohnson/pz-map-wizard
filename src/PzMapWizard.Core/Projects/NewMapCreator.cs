@@ -123,6 +123,8 @@ public static partial class NewMapCreator
             PlacePictures.WriteGroundBmp(place, Path.Combine(o.ProjectFolder, o.Id + ".bmp"));
             PlacePictures.WriteVegetationBmp(place, Path.Combine(o.ProjectFolder, o.Id + "_veg.bmp"));
             PlacePictures.WritePreview(place, Path.Combine(o.ProjectFolder, RealPlacePreviewFileName));
+            // For pzagent's "pzworld.py populate", which builds on each outline.
+            PlaceFootprints.Write(place, Path.Combine(o.ProjectFolder, o.Id + "_footprints.json"));
             WriteZombieSpawnMap(Path.Combine(o.ProjectFolder, ZombieSpawnMapFileName), o.Width, o.Height, place.ZombieMap());
         }
         else
@@ -363,6 +365,8 @@ public static partial class NewMapCreator
            Roads, water, woods and parks come from OpenStreetMap. The light
            paved patches are where real buildings stand: place BuildingEd
            buildings on them, or paint them over ({place.BuildingCount} in all).
+           {o.Id}_footprints.json lists them for pzagent, which can build
+           and furnish one on each: python pzworld.py populate {o.Id}.pzw
            {RealPlacePreviewFileName} shows the whole map from above.
         """.Replace("\r\n", "\n").TrimEnd();
 

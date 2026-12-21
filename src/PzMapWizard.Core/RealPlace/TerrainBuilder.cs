@@ -53,10 +53,13 @@ public static class TerrainBuilder
             painter.FillArea(f, Ground.PavingStone, Vegetation.None);
 
         // 4. Real buildings: a light paved plot where a BuildingEd building can go.
+        var points = features.Where(f => !f.IsArea && f.Outer.Count == 1 && f.Outer[0].Count == 1
+                                          && (f.Tag("shop") is not null || f.Tag("amenity") is not null)).ToList();
         foreach (var f in features.Where(f => f.IsArea && f.Tag("building") is { } b && b != "no"))
         {
-            painter.FillArea(f, Ground.PavingStone, Vegetation.None, building: true);
-            t.BuildingCount++;
+            var painted = painter.FillArea(f, Ground.PavingStone, Vegetation.None, building: true);
+            if (painted.Count > 0)
+                t.Buildings.Add(Footprint(f, painted, points, area));
         }
 
         // 5. Single trees, on grass only.
@@ -66,6 +69,62 @@ public static class TerrainBuilder
             painter.StrokeVegetation(f, 2.0, Vegetation.Trees);
 
         return t;
+    }
+
+    private static BuildingFootprint Footprint(OsmFeature f, List<(int X, int Y)> squares, List<OsmFeature> points, PlaceArea area)
+    {
+        var minX = squares.Min(p => p.X);
+        var minY = squares.Min(p => p.Y);
+        var w = squares.Max(p => p.X) - minX + 1;
+        var h = squares.Max(p => p.Y) - minY + 1;
+        var fill = Math.Round(squares.Count / (double)(w * h), 2);
+
+        // A shop or service point inside the outline says what the building is.
+        var inside = new HashSet<(int, int)>(squares);
+        var point = points.FirstOrDefault(p =>
+        {
+            var (px, py) = area.ToSquares(p.Outer[0][0]);
+            return inside.Contains(((int)Math.Floor(px), (int)Math.Floor(py)));
+        });
+        // A shop or service inside is more specific than the building type ("retail").
+        var kind = (point is null ? null : BuildingKind(point)) ?? BuildingKind(f);
+
+        int? storeys = null;
+        if (int.TryParse(f.Tag("building:levels"), System.Globalization.NumberStyles.Integer,
+                System.Globalization.CultureInfo.InvariantCulture, out var levels) && levels > 0)
+            storeys = Math.Min(levels, 3);
+        var name = f.Tag("name") ?? point?.Tag("name");
+        return new BuildingFootprint(minX, minY, w, h, fill, kind, storeys, name, f.Tag("building") ?? "yes");
+    }
+
+    /// <summary>The pzagent building kind for OpenStreetMap tags, or null when they don't say.</summary>
+    internal static string? BuildingKind(OsmFeature f)
+    {
+        switch (f.Tag("amenity"))
+        {
+            case "fuel": return "gasstation";
+            case "restaurant" or "fast_food" or "cafe": return "diner";
+            case "bank": return "bank";
+            case "police": return "police";
+            case "pharmacy": return "store";
+        }
+        switch (f.Tag("shop"))
+        {
+            case null: break;
+            case "supermarket" or "grocery" or "greengrocer": return "grocery";
+            case "car_repair" or "car" or "tyres" or "car_parts": return "mechanic";
+            default: return "store";
+        }
+        return f.Tag("building") switch
+        {
+            "house" or "detached" or "semidetached_house" or "terrace" or "bungalow" or "residential" => "house",
+            "barn" or "farm_auxiliary" or "stable" => "barn",
+            "cabin" or "hut" => "cabin",
+            "static_caravan" => "trailer",
+            "retail" or "kiosk" => "store",
+            "supermarket" => "grocery",
+            _ => null,
+        };
     }
 
     private static bool IsWaterArea(OsmFeature f) =>
@@ -160,14 +219,15 @@ public static class TerrainBuilder
         }
 
         /// <summary>Fills an area's rings with the even-odd rule, so inner rings become holes.</summary>
-        public void FillArea(OsmFeature f, Ground g, Vegetation v, bool building = false)
+        public List<(int X, int Y)> FillArea(OsmFeature f, Ground g, Vegetation v, bool building = false)
         {
+            var painted = new List<(int X, int Y)>();
             var rings = f.Outer.Concat(f.Inner)
                 .Select(r => r.Select(_a.ToSquares).ToArray())
                 .Where(r => r.Length >= 3)
                 .ToList();
             if (rings.Count == 0)
-                return;
+                return painted;
             var minY = Math.Max(0, (int)Math.Floor(rings.Min(r => r.Min(p => p.Y))));
             var maxY = Math.Min(_t.Height - 1, (int)Math.Ceiling(rings.Max(r => r.Max(p => p.Y))));
             var crossings = new List<double>();
@@ -191,9 +251,13 @@ public static class TerrainBuilder
                     var from = Math.Max(0, (int)Math.Ceiling(crossings[k] - 0.5));
                     var to = Math.Min(_t.Width - 1, (int)Math.Floor(crossings[k + 1] - 0.5));
                     for (var x = from; x <= to; x++)
+                    {
                         Set(x, y, g, v, building);
+                        painted.Add((x, y));
+                    }
                 }
             }
+            return painted;
         }
 
         /// <summary>Paints a line of the given width in metres (at least one square wide).</summary>

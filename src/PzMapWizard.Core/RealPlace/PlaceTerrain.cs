@@ -71,6 +71,17 @@ public static class TerrainColours
 }
 
 /// <summary>
+/// A real building's outline as a rectangle of map squares (its bounding box),
+/// with what OpenStreetMap says about it. <see cref="Fill"/> is the share of the
+/// box the outline covers (1 for a plain rectangle). <see cref="Kind"/> is a
+/// pzagent building kind (house, store, grocery, diner, gasstation, mechanic,
+/// bank, police, barn, cabin, trailer) when OpenStreetMap makes it clear, and
+/// <see cref="Storeys"/> comes from building:levels.
+/// </summary>
+public sealed record BuildingFootprint(int X, int Y, int Width, int Height, double Fill,
+    string? Kind, int? Storeys, string? Name, string OsmBuilding);
+
+/// <summary>
 /// A real place turned into map squares: a ground type and a vegetation type
 /// for every square, the squares that sit under real buildings, a zombie
 /// amount for every 8x8 chunk, and a good place to start.
@@ -85,7 +96,9 @@ public sealed class PlaceTerrain
     public Vegetation[] VegetationMap { get; }
     public bool[] BuildingMap { get; }
 
-    public int BuildingCount { get; internal set; }
+    public List<BuildingFootprint> Buildings { get; } = new();
+
+    public int BuildingCount => Buildings.Count;
     public int RoadCount { get; internal set; }
 
     internal PlaceTerrain(PlaceArea area)

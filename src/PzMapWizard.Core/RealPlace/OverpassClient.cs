@@ -55,6 +55,9 @@ public sealed class OverpassClient
                $"  relation[\"type\"=\"multipolygon\"][\"waterway\"]{box};\n" +
                $"  relation[\"type\"=\"multipolygon\"][\"building\"]{box};\n" +
                $"  node[\"natural\"=\"tree\"]{box};\n" +
+               // Shops and services are often a point inside the building rather than tags on it.
+               $"  node[\"shop\"]{box};\n" +
+               $"  node[\"amenity\"~\"^(fuel|restaurant|fast_food|cafe|bank|police|pharmacy)$\"]{box};\n" +
                ");\nout geom;\n";
     }
 

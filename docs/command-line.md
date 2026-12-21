@@ -55,7 +55,9 @@ as `<id>.bmp` and `<id>_veg.bmp` in the colours of WorldEd's `Rules.txt`. The
 project is set up so that **File > BMP To TMX > All Cells...** in WorldEd turns
 them into cell maps (with smooth edges, trees and grass) and assigns them to the
 cells. Building outlines become light paved plots to put BuildingEd buildings
-on. The zombie map follows the real town (more zombies where there are more
+on, and are listed in `<id>_footprints.json` (with the building type and floors
+when OpenStreetMap says) for pzagent's `pzworld.py populate`, which generates,
+furnishes and places a building on each. The zombie map follows the real town (more zombies where there are more
 buildings) and players start on the road nearest the middle. Map data ©
 OpenStreetMap contributors; the credit is added to the mod's description.
 `--osm-file <file.json>` reads a saved Overpass API answer (JSON, `out geom`)
