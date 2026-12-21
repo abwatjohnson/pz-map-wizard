@@ -11,6 +11,7 @@ using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Packs;
 using PzMapWizard.Core.Projects;
 using PzMapWizard.Core.PzTools;
+using PzMapWizard.Core.RealPlace;
 using PzMapWizard.Core.Wizard;
 
 namespace PzMapWizard.App;
@@ -55,6 +56,14 @@ public sealed class MainWindow : Window
     {
         Content = "Start with a small town: a road through the first cell with three furnished houses, a corner shop and a garage",
     };
+    private readonly CheckBox _realPlaceBox = new()
+    {
+        Content = "Start from a real place: roads, water, woods and parks from OpenStreetMap",
+    };
+    private readonly TextBox _placeBox = new() { Watermark = "For example: 38.2028, -85.7620" };
+    private readonly StackPanel _realPlacePanel = new() { Spacing = 8, IsVisible = false, Margin = new Thickness(24, 0, 0, 0) };
+    private readonly ProgressBar _mapProgress = new() { IsIndeterminate = true, IsVisible = false, Height = 6 };
+    private readonly Image _previewImage = new() { MaxHeight = 320, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Left, IsVisible = false };
     private readonly TextBlock _mapStatus = Status();
     private readonly Button _createButton = new() { Content = "Create my map" };
     private readonly Button _openFolderButton = new() { Content = "Open project folder", IsVisible = false };
@@ -116,7 +125,19 @@ public sealed class MainWindow : Window
         _titleBox.TextChanged += (_, _) => { if (!_idEdited) _idBox.Text = MapPlacement.IdFromTitle(_titleBox.Text ?? ""); };
         _idBox.KeyDown += (_, _) => _idEdited = true;
         _setupButton.Click += async (_, _) => await SetUpToolsAsync();
-        _createButton.Click += (_, _) => CreateMap();
+        _createButton.Click += async (_, _) => await CreateMapAsync();
+        _realPlaceBox.IsCheckedChanged += (_, _) => RealPlaceToggled();
+        _townBox.IsCheckedChanged += (_, _) => { if (_townBox.IsChecked == true) _realPlaceBox.IsChecked = false; };
+        var findPlace = new Button { Content = "Find it on OpenStreetMap" };
+        findPlace.Click += (_, _) => OpenLink("https://www.openstreetmap.org/");
+        _realPlacePanel.Children.Add(Field("Place (paste a position or a map link)", Row(_placeBox, findPlace)));
+        _realPlacePanel.Children.Add(new TextBlock
+        {
+            Text = "In Google Maps, right-click a spot and click the numbers at the top to copy them. On OpenStreetMap, copy the page's address. " +
+                   $"That spot becomes the middle of your map. One square is one metre, so each cell covers 256 m; a real place can be up to {PlaceArea.MaxCellsPerSide} x {PlaceArea.MaxCellsPerSide} cells.",
+            TextWrapping = TextWrapping.Wrap,
+            Foreground = Muted,
+        });
         _openFolderButton.Click += (_, _) => OpenFolder(_lastProjectFolder);
         _worldEdButton.Click += (_, _) => Launch(_lastProjectFile, ToolLauncher.OpenInWorldEd, "WorldEd");
         _tileZedButton.Click += (_, _) => Launch(_lastFirstCellMap, ToolLauncher.OpenInTileZed, "TileZed");
@@ -167,6 +188,7 @@ public sealed class MainWindow : Window
             Children =
             {
                 _nextSteps,
+                _previewImage,
                 Buttons(_worldEdButton, _tileZedButton, _openFolderButton),
             },
         };
@@ -213,7 +235,10 @@ public sealed class MainWindow : Window
                                     3, 2),
                                 Field("Projects folder", Row(_projectsBox, BrowseButton(_projectsBox, "Choose where to keep map projects"))),
                                 _townBox,
+                                _realPlaceBox,
+                                _realPlacePanel,
                                 Buttons(_createButton, _openExistingButton),
+                                _mapProgress,
                                 _mapStatus,
                                 _successPanel),
                             Card(4, "Convert a Build 41 map",
@@ -407,9 +432,21 @@ public sealed class MainWindow : Window
         Show(_mapStatus, true, $"Cells {spot.X},{spot.Y} are free.");
     }
 
-    private void CreateMap()
+    private void RealPlaceToggled()
+    {
+        var on = _realPlaceBox.IsChecked == true;
+        _realPlacePanel.IsVisible = on;
+        if (on)
+            _townBox.IsChecked = false;
+        var max = on ? PlaceArea.MaxCellsPerSide : NewMapCreator.MaxCellsPerSide;
+        _widthBox.Maximum = max;
+        _heightBox.Maximum = max;
+    }
+
+    private async Task CreateMapAsync()
     {
         _successPanel.IsVisible = false;
+        _previewImage.IsVisible = false;
 
         var title = _titleBox.Text?.Trim() ?? "";
         var id = _idBox.Text?.Trim() ?? "";
@@ -418,6 +455,20 @@ public sealed class MainWindow : Window
         var h = (int)(_heightBox.Value ?? 1);
         var projects = _projectsBox.Text?.Trim() ?? "";
         if (projects.Length == 0) { Show(_mapStatus, false, "Choose a projects folder."); return; }
+
+        PlaceArea? area = null;
+        if (_realPlaceBox.IsChecked == true)
+        {
+            var centre = PlaceArea.ParsePosition(_placeBox.Text);
+            if (centre is null)
+            {
+                Show(_mapStatus, false, "Paste the real place's position, such as 38.2028, -85.7620, or a Google Maps or OpenStreetMap link.");
+                return;
+            }
+            area = new PlaceArea(centre.Value, w, h);
+            var areaProblems = area.Validate();
+            if (areaProblems.Count > 0) { Show(_mapStatus, false, string.Join("\n", areaProblems)); return; }
+        }
 
         var home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var map = new NewMapOptions(id, title, origin, w, h,
@@ -437,9 +488,19 @@ public sealed class MainWindow : Window
             return;
         }
 
+        _createButton.IsEnabled = false;
         try
         {
-            var result = NewMapCreator.Create(map);
+            if (area is not null)
+            {
+                _mapProgress.IsVisible = true;
+                Show(_mapStatus, null, "Downloading the place from OpenStreetMap. This can take up to a minute...");
+                var features = await new OverpassClient().FetchAsync(area);
+                Show(_mapStatus, null, $"Drawing {features.Count} roads, buildings and other features...");
+                var terrain = await Task.Run(() => TerrainBuilder.Build(area, features));
+                map = map with { RealPlace = terrain };
+            }
+            var result = await Task.Run(() => NewMapCreator.Create(map));
             var tools = Tools;
             if (tools is not null)
             {
@@ -454,27 +515,66 @@ public sealed class MainWindow : Window
 
             _lastProjectFolder = map.ProjectFolder;
             _lastProjectFile = result.ProjectFile;
-            _lastFirstCellMap = Path.Combine(map.ProjectFolder, NewMapCreator.CellMapRelativePath(0, 0));
+            _lastFirstCellMap = Path.Combine(map.ProjectFolder, NewMapCreator.CellMapRelativePath(map, 0, 0));
             _checkBox.Text = NewMapCreator.WorkshopItemPath(map);
             Show(_mapStatus, null, "");
-            ShowNextSteps(title, map.StarterTown);
+            ShowNextSteps(title, map.StarterTown, map.RealPlace);
+            ShowPreview(map.RealPlace is null ? null : Path.Combine(map.ProjectFolder, NewMapCreator.RealPlacePreviewFileName));
             _successPanel.IsVisible = true;
             _worldEdButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.WorldEd) is not null;
             _tileZedButton.IsVisible = tools is not null && ToolLauncher.ProgramPath(tools, ToolLauncher.TileZed) is not null;
             SetDone(3, true);
             _idEdited = false;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException)
+        catch (HttpRequestException ex)
+        {
+            Show(_mapStatus, false, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Text.Json.JsonException)
         {
             Show(_mapStatus, false, $"Something went wrong: {ex.Message}");
         }
+        finally
+        {
+            _mapProgress.IsVisible = false;
+            _createButton.IsEnabled = true;
+        }
     }
 
-    private void ShowNextSteps(string title, bool starterTown)
+    private void ShowPreview(string? path)
+    {
+        _previewImage.Source = null;
+        _previewImage.IsVisible = false;
+        if (path is null || !File.Exists(path))
+            return;
+        try
+        {
+            using var stream = File.OpenRead(path);
+            _previewImage.Source = new Avalonia.Media.Imaging.Bitmap(stream);
+            _previewImage.IsVisible = true;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException) { }
+    }
+
+    private static void OpenLink(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true })?.Dispose(); }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+    }
+
+    private void ShowNextSteps(string title, bool starterTown, PlaceTerrain? realPlace = null)
     {
         _nextSteps.Children.Clear();
         _nextSteps.Children.Add(new TextBlock { Text = $"{title} is ready", FontSize = 16, FontWeight = FontWeight.SemiBold, Foreground = Good });
-        var steps = new[]
+        var steps = realPlace is not null ? new[]
+        {
+            "Open it in WorldEd. You'll see the real place as a picture over the cells.",
+            "Choose File > BMP To TMX > All Cells... and click OK. WorldEd turns the picture into cell maps with roads, water, trees and grass. It takes a minute or two.",
+            $"The light paved patches are where real buildings stand ({realPlace.BuildingCount} of them). Place BuildingEd buildings on them, or paint them over in TileZed.",
+            "When you want to try it, choose File > Generate Lots 8x8 > All Cells... in WorldEd.",
+            $"Start Project Zomboid and start a new game. Tick the \"{title}\" mod in that game's own mod list, then pick the map. You start on the road nearest the middle.",
+            "Map data © OpenStreetMap contributors. The wizard added this credit to your mod's description; keep it when you share the map.",
+        } : new[]
         {
             starterTown
                 ? "Open it in WorldEd. The first cell has your town and any others start as grass. Each building is a BuildingEd file in the project's buildings folder."

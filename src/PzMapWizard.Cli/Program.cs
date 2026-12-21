@@ -3,6 +3,7 @@ using PzMapWizard.Core.Conversion;
 using PzMapWizard.Core.Game;
 using PzMapWizard.Core.Packs;
 using PzMapWizard.Core.Projects;
+using PzMapWizard.Core.RealPlace;
 using PzMapWizard.Core.PzTools;
 using PzMapWizard.Core.Steam;
 
@@ -30,7 +31,7 @@ public static class Program
           pzmw new-map --id <MyTown> --title "<My Town>" --at <x,y> [--size <w,h>]
                        [--project <folder>] [--workshop <folder>] [--game <folder>]
                        [--description "<text>"] [--tools <folder>] [--allow-clash]
-                       [--starter-town]
+                       [--starter-town] [--real-place "<lat, lon>"]
               Create a WorldEd project and a Build 42 mod folder for a new map,
               wired so Generate Lots writes straight into the mod. --at is the
               world cell of the top-left corner (256-square cells); --size
@@ -39,6 +40,12 @@ public static class Program
               With --tools (the PZ Mapping Tools folder), cell previews are
               switched on in WorldEd for the new project. --starter-town adds a
               road with three houses, a corner shop and a garage to the first cell.
+              --real-place starts the map from that spot (the middle of the map),
+              downloading roads, water, woods, parks and buildings from
+              OpenStreetMap into BMP pictures for WorldEd's BMP To TMX. Accepts
+              "lat, lon" or a Google Maps / OpenStreetMap link; up to 8x8 cells.
+              --osm-file <file.json> uses a saved Overpass answer ("out geom")
+              instead of downloading.
           pzmw house --out <file.tbx> [--project <file.pzw> --cell <x,y> --at <x,y>]
               Write a small furnished house (two bedrooms, bathroom, living room,
               kitchen, roof) as a BuildingEd building. With --project, also place
@@ -214,6 +221,16 @@ public static class Program
         var map = new NewMapOptions(id, title, origin, size.X, size.Y,
             Path.GetFullPath(project), Path.GetFullPath(workshop), description ?? "",
             StarterTown: options.ContainsKey("starter-town"));
+        PlaceArea? area = null;
+        if (options.TryGetValue("real-place", out var placeText))
+        {
+            var centre = PlaceArea.ParsePosition(placeText)
+                ?? throw new ArgumentException("--real-place needs a position such as \"38.2028, -85.7620\", or a map link.");
+            area = new PlaceArea(centre, size.X, size.Y);
+            var areaProblems = area.Validate();
+            if (areaProblems.Count > 0)
+                throw new ArgumentException(string.Join(" ", areaProblems));
+        }
         var problems = NewMapCreator.Validate(map);
         if (problems.Count > 0)
         {
@@ -246,6 +263,23 @@ public static class Program
         {
             tools = PzToolsInstall.TryOpen(toolsPath)
                 ?? throw new ArgumentException($"No PZWorldEd, TileZed or BuildingEd program found in '{toolsPath}'.");
+        }
+
+        if (area is not null)
+        {
+            IReadOnlyList<OsmFeature> features;
+            if (options.TryGetValue("osm-file", out var osmFile))
+            {
+                features = OverpassJson.Parse(File.ReadAllText(osmFile));
+            }
+            else
+            {
+                Console.WriteLine("Downloading the place from OpenStreetMap...");
+                features = new OverpassClient().FetchAsync(area).GetAwaiter().GetResult();
+            }
+            var terrain = TerrainBuilder.Build(area, features);
+            Console.WriteLine($"  {features.Count} features: {terrain.RoadCount} roads and paths, {terrain.BuildingCount} buildings.");
+            map = map with { RealPlace = terrain };
         }
 
         var result = NewMapCreator.Create(map);

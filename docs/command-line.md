@@ -33,6 +33,7 @@ same game files, so it only needs to run again after a game update.
 
 ```
 pzmw new-map --id MyTown --title "My Town" --at 100,100 [--size 2,2] [--starter-town]
+             [--real-place "38.2028, -85.7620"]
 ```
 
 Creates a PZWorldEd project for a new Build 42 map (in
@@ -45,6 +46,20 @@ cells are already used by the vanilla map or another map mod on this computer.
 `--starter-town` adds a road with three furnished houses, a corner shop and a
 garage to the first cell, each as a BuildingEd file in the project's `buildings`
 folder. A `NEXT-STEPS.txt` file in the project explains what to do next.
+
+`--real-place` starts the map from a real place instead of grass. The position
+(`lat, lon`, or a Google Maps or OpenStreetMap link) becomes the middle of the
+map, at one metre per square, up to 8 x 8 cells. The wizard downloads roads,
+water, woods, parks and building outlines from OpenStreetMap and writes them
+as `<id>.bmp` and `<id>_veg.bmp` in the colours of WorldEd's `Rules.txt`. The
+project is set up so that **File > BMP To TMX > All Cells...** in WorldEd turns
+them into cell maps (with smooth edges, trees and grass) and assigns them to the
+cells. Building outlines become light paved plots to put BuildingEd buildings
+on. The zombie map follows the real town (more zombies where there are more
+buildings) and players start on the road nearest the middle. Map data ©
+OpenStreetMap contributors; the credit is added to the mod's description.
+`--osm-file <file.json>` reads a saved Overpass API answer (JSON, `out geom`)
+instead of downloading, for offline use or to rebuild the same place again.
 
 ```
 pzmw house --out <file.tbx> [--project <file.pzw> --cell <x,y> --at <x,y>]

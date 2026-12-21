@@ -67,6 +67,20 @@ with three furnished houses, a corner shop and a garage. Each building is an
 ordinary BuildingEd file in the project's `buildings` folder, so you can change
 or delete any of them. Leave it unticked to start with plain grass.
 
+Tick **Start from a real place** to build on a real town instead. Paste a
+position (in Google Maps, right-click a spot and click the numbers at the top) or
+an OpenStreetMap link; that spot becomes the middle of your map, at one metre per
+square and up to 8 x 8 cells. The wizard downloads the roads, water, woods, parks
+and building outlines from OpenStreetMap and draws them in the picture format
+WorldEd reads. In WorldEd, choose **File > BMP To TMX > All Cells...** once and
+WorldEd turns it into cell maps, with smooth edges, trees and grass. Real
+buildings show as light paved plots for you to put BuildingEd buildings on. The
+zombies follow the town (more where there are more buildings) and players start
+on the road nearest the middle. Map data © OpenStreetMap contributors; the wizard
+adds that credit to your mod's description.
+
+![Start from a real place](docs/images/guide-3-real-place.png)
+
 Maps are made of cells, 256 by 256 squares each. Your map sits beside the main
 map, so it mustn't overlap it or any other map mod you have installed; the wizard
 checks that for you.
