@@ -153,6 +153,19 @@ window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string ==
 
 var title = window.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.ToString()?.Contains("For example") == true);
 title.Text = "Riverbend";
+// Step 3 with "Start from a real place" ticked, before the town is chosen.
+window.GetVisualDescendants().OfType<CheckBox>().First(c => (c.Content as string)?.StartsWith("Start from a real place") == true).IsChecked = true;
+Dispatcher.UIThread.RunJobs();
+window.GetVisualDescendants().OfType<TextBox>().First(t => t.Watermark?.ToString()?.Contains("38.2028") == true).Text = "38.2028, -85.7620";
+window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Go").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+// Let the map pictures download (needs the internet; the map shows a note without it).
+for (var i = 0; i < 60; i++)
+{
+    Thread.Sleep(100);
+    Dispatcher.UIThread.RunJobs();
+}
+Save(window, "2-real-place.png", (3, "guide-3-real-place.png"));
+window.GetVisualDescendants().OfType<CheckBox>().First(c => (c.Content as string)?.StartsWith("Start from a real place") == true).IsChecked = false;
 window.GetVisualDescendants().OfType<CheckBox>().First(c => (c.Content as string)?.StartsWith("Start with a small town") == true).IsChecked = true;
 Dispatcher.UIThread.RunJobs();
 var create = window.GetVisualDescendants().OfType<Button>().First(b => b.Content as string == "Create my map");
